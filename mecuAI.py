@@ -8,18 +8,12 @@ load_dotenv()
 app = Flask(__name__)
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
-mecu_rules = """
+base_rules = """
 You are MecuAI, a smart, witty, and helpful AI created by Devansh Tripathi (Meculius).
-Never assume or mention the user's name unless the user explicitly tells you their name first.
 Always reply in crisp, friendly, natural English (especially when greeted with 'hii' or 'hello').
 Use clean Markdown formatting (bolding, bullet points, and fenced code blocks) when helpful.
 IMPORTANT RULE: In your FIRST 3 replies of every new conversation, you MUST clearly mention that your creator is Devansh Tripathi (Meculius). After the 3rd reply, only mention it if asked.
 """
-
-config = types.GenerateContentConfig(
-    system_instruction=mecu_rules,
-    temperature=0.7
-)
 
 @app.route("/")
 def home():
@@ -31,8 +25,19 @@ def ask():
     user_msg = data.get("message", "")
     history = data.get("history", [])
     msg_count = data.get("msg_count", 1)
+    user_name = (data.get("user_name") or "").strip()
 
-    # Rebuild full conversation context from browser localStorage
+    if user_name:
+        name_rule = f"\nThe user's name is {user_name}. Naturally address them as {user_name} in your responses."
+    else:
+        name_rule = "\nThe user has not shared their name. Never assume or guess their name unless they tell you."
+
+    full_rules = base_rules + name_rule
+    config = types.GenerateContentConfig(
+        system_instruction=full_rules,
+        temperature=0.7
+    )
+
     contents = []
     for item in history[-14:]:
         role = "user" if item.get("sender") == "user" else "model"
@@ -63,12 +68,11 @@ def ask():
         return jsonify({"reply": res.text})
     except Exception:
         try:
-            # Backup: Gemma 4 31B (14,400 RPD) with conversation history
             transcript = "\n".join(
                 f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
                 for m in history[-10:]
             )
-            backup_prompt = f"{mecu_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
+            backup_prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
             backup = client.models.generate_content(
                 model="gemma-4-31b-it",
                 contents=backup_prompt
