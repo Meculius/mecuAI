@@ -12,11 +12,17 @@
   <div id="space-bg"><div class="moon"></div></div>
   <canvas id="matrix-canvas"></canvas>
 
+  <!-- Mobile Tap-Outside Backdrop -->
+  <div id="sidebar-backdrop" onclick="closeSidebar()"></div>
+
   <!-- Hamburger Sidebar -->
   <div id="sidebar" class="closed">
     <div class="brand-box">
-      <span class="brand-name">MecuAI</span>
-      <span class="brand-tag">v3.1</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="brand-name">MecuAI</span>
+        <span class="brand-tag">v4.0</span>
+      </div>
+      <button id="close-sidebar-btn" onclick="closeSidebar()" title="Close menu">✕</button>
     </div>
 
     <div class="nav-grid">
@@ -52,7 +58,7 @@
         <button id="menu-btn" onclick="toggleSidebar()">☰</button>
         <div class="title-wrap">
           <h1>MecuAI</h1>
-          <p>Developer: Devansh Tripathi (Meculius)</p>
+          <p>Devansh Tripathi &amp; Meculius Team</p>
         </div>
       </div>
       <div class="header-right">
@@ -66,7 +72,14 @@
     <div id="input-area">
       <div class="input-box">
         <textarea id="msg" rows="1" placeholder="Message MecuAI..." oninput="autoResize(this)" onkeydown="handleKey(event)"></textarea>
-        <button id="send-btn" onclick="sendMsg()">Send</button>
+        <div class="input-controls">
+          <select id="model-select" class="model-select" onchange="saveModel(this.value)" title="Select AI Model">
+            <option value="cypro">⚡ MecuBot Cypro</option>
+            <option value="pro" selected>✨ MecuMeit Pro</option>
+            <option value="ultra">🚀 MecuNrec ULTRA</option>
+          </select>
+          <button id="send-btn" onclick="sendMsg()">↑</button>
+        </div>
       </div>
     </div>
   </div>
@@ -89,7 +102,7 @@
       </div>
       <div class="form-group">
         <label>2. What should MecuAI call you?</label>
-        <input id="setup-name" placeholder="Enter your name (or developer code)...">
+        <input id="setup-name" placeholder="Enter your name...">
         <div class="helper-hint">
           • Without name: <strong>3 messages</strong> every 4 hours<br>
           • With name: <strong>6 messages</strong> every 4 hours
