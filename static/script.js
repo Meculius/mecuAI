@@ -334,22 +334,94 @@ function clearAllHistory() {
   startNewChat();
 }
 
-// ===== FORMATTING & CLEAN BUBBLES =====
+// ===== FULL MARKDOWN FORMATTER (NO RAW # OR * SYMBOLS) =====
 function escapeHtml(str) {
   return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function formatInline(str) {
+  return str
+    .replace(/`([^`]+)`/g, '<code class="inline">$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g, "<em>$1</em>");
+}
+
+function renderMarkdownBlock(rawBlock) {
+  const lines = escapeHtml(rawBlock).split("\n");
+  let html = "";
+  let listType = null; // "ul" or "ol"
+
+  function closeList() {
+    if (listType) {
+      html += `</${listType}>`;
+      listType = null;
+    }
+  }
+
+  for (let line of lines) {
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+
+    // Horizontal Rule (--- or ***)
+    if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
+      closeList();
+      html += '<hr class="md-hr">';
+      continue;
+    }
+
+    // Headings (#, ##, ###)
+    const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (hMatch) {
+      closeList();
+      const level = hMatch[1].length;
+      html += `<div class="md-h${level}">${formatInline(hMatch[2])}</div>`;
+      continue;
+    }
+
+    // Unordered list (- item or * item)
+    const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+    if (ulMatch) {
+      if (listType !== "ul") {
+        closeList();
+        html += '<ul class="md-list">';
+        listType = "ul";
+      }
+      html += `<li>${formatInline(ulMatch[1])}</li>`;
+      continue;
+    }
+
+    // Ordered list (1. item)
+    const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+    if (olMatch) {
+      if (listType !== "ol") {
+        closeList();
+        html += '<ol class="md-list">';
+        listType = "ol";
+      }
+      html += `<li>${formatInline(olMatch[1])}</li>`;
+      continue;
+    }
+
+    // Regular Paragraph
+    closeList();
+    html += `<p>${formatInline(trimmed)}</p>`;
+  }
+
+  closeList();
+  return html;
 }
 
 function formatBotText(raw) {
   const parts = raw.split(/```(\w*)\n?([\s\S]*?)```/g);
   let html = "";
   for (let i = 0; i < parts.length; i += 3) {
-    let textPart = escapeHtml(parts[i] || "");
-    textPart = textPart
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/`([^`]+)`/g, '<code class="inline">$1</code>')
-      .replace(/\n/g, "<br>");
-    if (textPart) html += `<p>${textPart}</p>`;
-
+    if (parts[i]) {
+      html += renderMarkdownBlock(parts[i]);
+    }
     if (i + 2 < parts.length) {
       const lang = parts[i + 1] || "code";
       const code = escapeHtml(parts[i + 2] || "");
