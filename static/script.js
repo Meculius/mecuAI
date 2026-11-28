@@ -3,7 +3,7 @@ const DEV_CODE = "devmecu";
 
 const MECUFLAMES_APPS = [
   { name: "🌐 Meculius Main Hub", desc: "Official Meculius web portal, study hub, and tools on Neocities.", url: "https://meculius.neocities.org" },
-  { name: "🤖 MecuAI (Live)", desc: "Dual-model AI assistant powered by Gemini & Gemma on Render.", url: "https://mecuai.onrender.com" },
+  { name: "🤖 MecuAI (Live)", desc: "Multi-model AI assistant built by Devansh Tripathi & Meculius Team.", url: "https://mecuai.onrender.com" },
   { name: "🏏 Meculius Cricket", desc: "Interactive browser cricket mini-game built by Devansh.", url: "https://meculius.neocities.org/Cricket.html" },
   { name: "🧠 Trivia & Study Space", desc: "Quick quizzes, calculator, and study utilities.", url: "https://meculius.neocities.org/trivia.html" }
 ];
@@ -12,17 +12,44 @@ let chats = JSON.parse(localStorage.getItem("mecuai_chats")) || {};
 let currentChatId = localStorage.getItem("mecuai_active_id") || null;
 let userProfile = JSON.parse(localStorage.getItem("mecuai_profile")) || { name: "", role: "Explorer", isDev: false };
 let savedTheme = localStorage.getItem("mecuai_theme") || "space";
+let savedModel = localStorage.getItem("mecuai_model") || "pro";
 let quota = JSON.parse(localStorage.getItem("mecuai_quota")) || { count: 0, resetAt: Date.now() + FOUR_HOURS_MS };
+
+document.getElementById("model-select").value = savedModel;
 
 if (window.innerWidth > 720) {
   document.getElementById("sidebar").classList.remove("closed");
 }
 
+function saveModel(val) {
+  savedModel = val;
+  localStorage.setItem("mecuai_model", val);
+}
+
 function getGreeting() {
   if (userProfile.name) {
-    return `Hey **${userProfile.name}**! Welcome to **MecuAI** — created by **Devansh Tripathi (Meculius)**. Ask me anything!`;
+    return `Hey **${userProfile.name}**! Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!`;
   }
-  return "Welcome to **MecuAI** — created by **Devansh Tripathi (Meculius)**. Ask me anything to get started!";
+  return "Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!";
+}
+
+// ===== SIDEBAR OPEN / CLOSE (MOBILE SAFE) =====
+function openSidebar() {
+  document.getElementById("sidebar").classList.remove("closed");
+  if (window.innerWidth <= 720) {
+    document.getElementById("sidebar-backdrop").classList.add("show");
+  }
+}
+
+function closeSidebar() {
+  document.getElementById("sidebar").classList.add("closed");
+  document.getElementById("sidebar-backdrop").classList.remove("show");
+}
+
+function toggleSidebar() {
+  const sb = document.getElementById("sidebar");
+  if (sb.classList.contains("closed")) openSidebar();
+  else closeSidebar();
 }
 
 // ===== QUOTA & 4-HOUR RESET LOGIC =====
@@ -155,11 +182,7 @@ function completeSetup(skipName) {
   }
 }
 
-// ===== SIDEBAR & MODALS =====
-function toggleSidebar() {
-  document.getElementById("sidebar").classList.toggle("closed");
-}
-
+// ===== MODALS =====
 function openModal(type) {
   const title = document.getElementById("modal-title");
   const body = document.getElementById("modal-body");
@@ -175,7 +198,7 @@ function openModal(type) {
         <div class="stat-card"><div class="stat-num">${limitText}</div><div class="stat-lbl">4-Hr Quota Left</div></div>
       </div>
       <div class="form-group">
-        <label>Your Name (or Developer Code)</label>
+        <label>Your Name</label>
         <input id="prof-name" value="${escapeHtml(userProfile.isDev ? DEV_CODE : userProfile.name)}" placeholder="Enter name for 6 msgs / 4 hrs">
         <div class="helper-hint">MecuAI will call you by this name. Quota resets in ${formatTimeLeft(quota.resetAt - Date.now())}.</div>
       </div>
@@ -200,19 +223,19 @@ function openModal(type) {
     title.textContent = "ℹ️ About MecuAI";
     body.innerHTML = `
       <p style="line-height:1.6;font-size:0.9rem;margin-bottom:10px;">
-        <strong>MecuAI v3.1</strong> is an independent AI web application built and deployed by <strong>Devansh Tripathi (Meculius)</strong>.
+        <strong>MecuAI v4.0</strong> is created by a 13-year-old tech enthusiast <strong>Devansh Tripathi</strong> and the <strong>Meculius Team</strong>.
       </p>
       <p style="line-height:1.6;font-size:0.86rem;color:var(--text-muted);margin-bottom:10px;">
-        Powered by Python Flask with dual-model failover (Gemini + Gemma), persistent browser memory, personalized naming, 4-hour smart limits, and 5 themes.
+        Features 3 custom AI models (MecuBot Cypro, MecuMeit Pro, MecuNrec ULTRA), 5 themes, persistent chat history, custom chat renaming, and mobile-first controls.
       </p>
       <div class="stat-card" style="text-align:left;">
-        <div style="font-size:0.8rem;color:var(--text-muted);">Stack</div>
-        <div style="font-weight:700;margin-top:3px;">Python • Flask • Google GenAI API • Render Cloud</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);">Models</div>
+        <div style="font-weight:700;margin-top:3px;">MecuBot Cypro • MecuMeit Pro • MecuNrec ULTRA</div>
       </div>
     `;
   }
   document.getElementById("modal-overlay").classList.add("open");
-  if (window.innerWidth <= 720) document.getElementById("sidebar").classList.add("closed");
+  if (window.innerWidth <= 720) closeSidebar();
 }
 
 function saveProfile() {
@@ -255,7 +278,7 @@ function startNewChat() {
   };
   saveChats();
   loadChat(currentChatId);
-  if (window.innerWidth <= 720) document.getElementById("sidebar").classList.add("closed");
+  if (window.innerWidth <= 720) closeSidebar();
 }
 
 function renameChat(e, id) {
@@ -276,7 +299,7 @@ function loadChat(id) {
   box.innerHTML = "";
   chats[id].messages.forEach(m => addBubble(m.text, m.sender));
   renderHistoryList();
-  if (window.innerWidth <= 720) document.getElementById("sidebar").classList.add("closed");
+  if (window.innerWidth <= 720) closeSidebar();
 }
 
 function renderHistoryList() {
@@ -446,7 +469,8 @@ async function sendMsg() {
         message: text,
         history: previousHistory,
         msg_count: chatObj.userCount,
-        user_name: userProfile.name
+        user_name: userProfile.name,
+        model: savedModel
       })
     });
     const data = await res.json();
@@ -454,7 +478,7 @@ async function sendMsg() {
     clearTimeout(timer3);
 
     syncPct.textContent = "100%";
-    syncText.textContent = "✓ Synced with MecuAI";
+    syncText.textContent = `✓ ${data.model_used || "Synced with MecuAI"}`;
     syncBar.classList.add("done");
 
     setTimeout(() => {
