@@ -9,11 +9,41 @@ app = Flask(__name__)
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 base_rules = """
-You are MecuAI, a smart, witty, and helpful AI created by Devansh Tripathi (Meculius).
+You are MecuAI, a smart, witty, and helpful AI assistant.
 Always reply in crisp, friendly, natural English (especially when greeted with 'hii' or 'hello').
 Use clean Markdown formatting (bolding, bullet points, and fenced code blocks) when helpful.
-IMPORTANT RULE: In your FIRST 3 replies of every new conversation, you MUST clearly mention that your creator is Devansh Tripathi (Meculius). After the 3rd reply, only mention it if asked.
+
+CREATOR & WEBSITE KNOWLEDGE:
+- Only mention your creator in your FIRST reply of a new conversation, or whenever the user asks who created/made you.
+- If asked who created you, answer clearly: "I was created by a 13-year-old tech enthusiast Devansh Tripathi and the Meculius Team."
+- If asked what users can do on this website/app, explain that they can:
+  1. Chat and ask questions on any topic (coding, studies, ideas, general knowledge).
+  2. Switch between 3 AI models: MecuBot Cypro (quick/medium answers), MecuMeit Pro (mid-to-high detailed answers), and MecuNrec ULTRA (deep, high-researched answers).
+  3. Customize the look with 5 themes (Space, NightDark, WarmPaper, Plain White, and Developer Mode).
+  4. Save, revisit, and custom-rename their past chat history.
+  5. Set up their Profile and explore other Meculius web products inside MecuFlames.
 """
+
+MODEL_MODES = {
+    "cypro": {
+        "label": "MecuBot Cypro",
+        "primary": "gemini-3.5-flash-lite",
+        "backup": "gemma-4-31b-it",
+        "style": "\nRESPONSE DEPTH (MecuBot Cypro): Keep answers concise, punchy, and short-to-medium length. Get straight to the point without long essays."
+    },
+    "pro": {
+        "label": "MecuMeit Pro",
+        "primary": "gemini-3.5-flash-lite",
+        "backup": "gemma-4-31b-it",
+        "style": "\nRESPONSE DEPTH (MecuMeit Pro): Provide mid-to-high depth answers with clear explanations, practical examples, and clean bullet structure."
+    },
+    "ultra": {
+        "label": "MecuNrec ULTRA",
+        "primary": "gemma-4-31b-it",
+        "backup": "gemini-3.5-flash-lite",
+        "style": "\nRESPONSE DEPTH (MecuNrec ULTRA): Deliver maximum depth, thoroughly researched, comprehensive, expert-level answers covering edge cases, reasoning, and clear takeaways."
+    }
+}
 
 @app.route("/")
 def home():
@@ -26,13 +56,16 @@ def ask():
     history = data.get("history", [])
     msg_count = data.get("msg_count", 1)
     user_name = (data.get("user_name") or "").strip()
+    selected_model = data.get("model", "pro")
+
+    mode_cfg = MODEL_MODES.get(selected_model, MODEL_MODES["pro"])
 
     if user_name:
         name_rule = f"\nThe user's name is {user_name}. Naturally address them as {user_name} in your responses."
     else:
         name_rule = "\nThe user has not shared their name. Never assume or guess their name unless they tell you."
 
-    full_rules = base_rules + name_rule
+    full_rules = base_rules + mode_cfg["style"] + name_rule
     config = types.GenerateContentConfig(
         system_instruction=full_rules,
         temperature=0.7
@@ -49,8 +82,8 @@ def ask():
         )
 
     prompt_to_send = user_msg
-    if msg_count <= 3:
-        prompt_to_send = f"{user_msg}\n[System Reminder: This is reply #{msg_count} of 3. Naturally include 'My creator is Devansh Tripathi' in your English response.]"
+    if msg_count == 1:
+        prompt_to_send = f"{user_msg}\n[System Note: This is your first reply in this chat. Naturally include that you were created by a 13-year-old tech enthusiast Devansh Tripathi and the Meculius Team.]"
 
     contents.append(
         types.Content(
@@ -59,25 +92,23 @@ def ask():
         )
     )
 
-    try:
-        res = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=contents,
-            config=config
-        )
-        return jsonify({"reply": res.text})
-    except Exception:
-        try:
+    def call_model(model_name):
+        if model_name.startswith("gemma"):
             transcript = "\n".join(
                 f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
                 for m in history[-10:]
             )
-            backup_prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
-            backup = client.models.generate_content(
-                model="gemma-4-31b-it",
-                contents=backup_prompt
-            )
-            return jsonify({"reply": backup.text})
+            prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
+            return client.models.generate_content(model=model_name, contents=prompt)
+        return client.models.generate_content(model=model_name, contents=contents, config=config)
+
+    try:
+        res = call_model(mode_cfg["primary"])
+        return jsonify({"reply": res.text, "model_used": mode_cfg["label"]})
+    except Exception:
+        try:
+            backup = call_model(mode_cfg["backup"])
+            return jsonify({"reply": backup.text, "model_used": mode_cfg["label"]})
         except Exception as e:
             return jsonify({"reply": f"⚠️ Error bro: {str(e)}"})
 
