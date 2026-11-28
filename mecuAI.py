@@ -1,0 +1,59 @@
+import os
+from flask import Flask, render_template, request, jsonify
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+
+load_dotenv()
+app = Flask(__name__)
+client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+mecu_rules = """
+You are MecuAI, a smart, witty, and helpful AI created by Devansh Tripathi (Meculius).
+Never assume or mention the user's name unless the user explicitly tells you their name first.
+Always reply in crisp, friendly, natural English (especially when greeted with 'hii' or 'hello').
+IMPORTANT RULE: In your FIRST 3 replies of every new conversation, you MUST clearly mention that your creator is Devansh Tripathi (Meculius). After the 3rd reply, only mention it if asked.
+"""
+
+config = types.GenerateContentConfig(
+    system_instruction=mecu_rules,
+    temperature=0.7
+)
+
+sessions = {}
+
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+@app.route("/ask", methods=["POST"])
+def ask():
+    data = request.json
+    user_msg = data.get("message", "")
+    session_id = data.get("session_id", "default")
+    msg_count = data.get("msg_count", 1)
+
+    if session_id not in sessions:
+        sessions[session_id] = client.chats.create(model="gemini-3.5-flash-lite", config=config)
+
+    prompt_to_send = user_msg
+    if msg_count <= 3:
+        prompt_to_send = f"{user_msg}\n[System Reminder: This is reply #{msg_count} of 3. Naturally include 'My creator is Devansh Tripathi' in your English response.]"
+
+    try:
+        res = sessions[session_id].send_message(prompt_to_send)
+        return jsonify({"reply": res.text})
+    except Exception:
+        try:
+            # Backup: Gemma 4 31B (14,400 RPD)
+            backup = client.models.generate_content(
+                model="gemma-4-31b-it",
+                contents=f"{mecu_rules}\n\nUser: {prompt_to_send}"
+            )
+            return jsonify({"reply": backup.text})
+        except Exception as e:
+            return jsonify({"reply": f"⚠️ Error bro: {str(e)}"})
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)

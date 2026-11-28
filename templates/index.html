@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MecuAI — Created by Devansh Tripathi</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+    body { background: #0d1117; color: #e6edf3; display: flex; height: 100vh; overflow: hidden; }
+
+    /* Sidebar & Hamburger Menu */
+    #sidebar {
+      width: 260px; background: #161b22; border-right: 1px solid #30363d;
+      display: flex; flex-direction: column; padding: 16px; transition: transform 0.25s ease;
+    }
+    #sidebar.closed { display: none; }
+    .new-chat-btn {
+      background: #1f6feb; color: #fff; border: none; padding: 11px; border-radius: 8px;
+      font-weight: bold; cursor: pointer; margin-bottom: 16px; text-align: center;
+    }
+    .new-chat-btn:hover { background: #388bfd; }
+    .history-title { font-size: 0.78rem; color: #8b949e; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.5px; }
+    #history-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .history-item {
+      padding: 10px; border-radius: 8px; background: #0d1117; border: 1px solid #21262d;
+      cursor: pointer; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .history-item:hover, .history-item.active { border-color: #58a6ff; background: #1c2128; }
+    .clear-btn {
+      margin-top: 12px; background: transparent; border: 1px solid #30363d; color: #f85149;
+      padding: 8px; border-radius: 8px; cursor: pointer; font-size: 0.85rem;
+    }
+    .clear-btn:hover { background: rgba(248, 81, 73, 0.1); }
+
+    /* Main Chat Container */
+    #main { flex: 1; display: flex; flex-direction: column; height: 100vh; }
+    header {
+      background: #161b22; padding: 14px 20px; border-bottom: 1px solid #30363d;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .header-left { display: flex; align-items: center; gap: 14px; }
+    #menu-btn {
+      background: #0d1117; border: 1px solid #30363d; color: #e6edf3;
+      font-size: 1.2rem; padding: 6px 11px; border-radius: 8px; cursor: pointer;
+    }
+    #menu-btn:hover { border-color: #58a6ff; }
+    header h1 { font-size: 1.25rem; color: #58a6ff; }
+    header span { font-size: 0.82rem; color: #8b949e; }
+
+    #chat-box {
+      flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column;
+      gap: 14px; max-width: 820px; width: 100%; margin: auto;
+    }
+    .msg { padding: 12px 16px; border-radius: 14px; max-width: 80%; line-height: 1.5; white-space: pre-wrap; }
+    .user { background: #1f6feb; color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
+    .bot { background: #161b22; border: 1px solid #30363d; align-self: flex-start; border-bottom-left-radius: 4px; }
+
+    #input-area {
+      background: #161b22; padding: 14px; border-top: 1px solid #30363d;
+      display: flex; gap: 10px; justify-content: center;
+    }
+    input {
+      flex: 1; max-width: 720px; padding: 12px 16px; border-radius: 10px;
+      border: 1px solid #30363d; background: #0d1117; color: #fff; font-size: 1rem; outline: none;
+    }
+    input:focus { border-color: #58a6ff; }
+    #send-btn {
+      padding: 12px 22px; border: none; border-radius: 10px; background: #238636;
+      color: #fff; font-weight: bold; cursor: pointer; font-size: 1rem;
+    }
+    #send-btn:hover { background: #2ea043; }
+  </style>
+</head>
+<body>
+
+  <!-- Hamburger Sidebar -->
+  <div id="sidebar">
+    <button class="new-chat-btn" onclick="startNewChat()">+ New Chat</button>
+    <div class="history-title">Chat History</div>
+    <div id="history-list"></div>
+    <button class="clear-btn" onclick="clearAllHistory()">🗑️ Clear History</button>
+  </div>
+
+  <!-- Main Area -->
+  <div id="main">
+    <header>
+      <div class="header-left">
+        <button id="menu-btn" onclick="toggleSidebar()">☰</button>
+        <h1>🤖 MecuAI</h1>
+      </div>
+      <span>Created by Devansh Tripathi (Meculius)</span>
+    </header>
+
+    <div id="chat-box"></div>
+
+    <div id="input-area">
+      <input type="text" id="msg" placeholder="Say hii or ask MecuAI anything..." onkeydown="if(event.key==='Enter') sendMsg()">
+      <button id="send-btn" onclick="sendMsg()">Send</button>
+    </div>
+  </div>
+
+  <script>
+    const GREETING = "Hey! Welcome to MecuAI — My creator is Devansh Tripathi (Meculius). Say 'hii' or ask me anything! 🚀";
+    let chats = JSON.parse(localStorage.getItem("mecuai_chats")) || {};
+    let currentChatId = null;
+
+    function toggleSidebar() {
+      document.getElementById("sidebar").classList.toggle("closed");
+    }
+
+    function saveChats() {
+      localStorage.setItem("mecuai_chats", JSON.stringify(chats));
+      renderHistoryList();
+    }
+
+    function startNewChat() {
+      currentChatId = "chat_" + Date.now();
+      chats[currentChatId] = {
+        title: "New Chat",
+        messages: [{ sender: "bot", text: GREETING }],
+        userCount: 0
+      };
+      saveChats();
+      loadChat(currentChatId);
+    }
+
+    function loadChat(id) {
+      currentChatId = id;
+      const box = document.getElementById("chat-box");
+      box.innerHTML = "";
+      chats[id].messages.forEach(m => addBubble(m.text, m.sender));
+      renderHistoryList();
+    }
+
+    function renderHistoryList() {
+      const list = document.getElementById("history-list");
+      list.innerHTML = "";
+      Object.keys(chats).reverse().forEach(id => {
+        const item = document.createElement("div");
+        item.className = "history-item" + (id === currentChatId ? " active" : "");
+        item.textContent = chats[id].title;
+        item.onclick = () => loadChat(id);
+        list.appendChild(item);
+      });
+    }
+
+    function clearAllHistory() {
+      localStorage.removeItem("mecuai_chats");
+      chats = {};
+      startNewChat();
+    }
+
+    async function sendMsg() {
+      const input = document.getElementById("msg");
+      const text = input.value.trim();
+      if (!text) return;
+
+      const chatObj = chats[currentChatId];
+      if (chatObj.userCount === 0) {
+        chatObj.title = text.slice(0, 28);
+      }
+      chatObj.userCount += 1;
+      chatObj.messages.push({ sender: "user", text: text });
+      saveChats();
+
+      addBubble(text, "user");
+      input.value = "";
+
+      const loading = addBubble("My bro, im going to answer this, you have to wait for it 😭😏", "bot");
+
+      const timer5 = setTimeout(() => {
+        loading.textContent = "RESPECT TO YOUR PATIENCE,JUST SOME MORE TIME DUD🥀😭";
+      }, 5000);
+
+      const timer14 = setTimeout(() => {
+        loading.textContent = "BRO RESPECT , MY BLUD BE DOING GREAT HUSTLE, BUT WAIT PLEASE 😏🥹 , BHAYI ABTAK TO JAWAB AA JANA CHAHIYE";
+      }, 14000);
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: text,
+            session_id: currentChatId,
+            msg_count: chatObj.userCount
+          })
+        });
+        const data = await res.json();
+        clearTimeout(timer5);
+        clearTimeout(timer14);
+        loading.textContent = data.reply;
+
+        chatObj.messages.push({ sender: "bot", text: data.reply });
+        saveChats();
+      } catch (err) {
+        clearTimeout(timer5);
+        clearTimeout(timer14);
+        loading.textContent = "⚠️ Connection error bro! Check if server is running.";
+      }
+    }
+
+    function addBubble(text, cls) {
+      const box = document.getElementById("chat-box");
+      const div = document.createElement("div");
+      div.className = "msg " + cls;
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      return div;
+    }
+
+    // Boot up
+    const existingIds = Object.keys(chats);
+    if (existingIds.length > 0) {
+      loadChat(existingIds[existingIds.length - 1]);
+    } else {
+      startNewChat();
+    }
+  </script>
+</body>
+</html>
