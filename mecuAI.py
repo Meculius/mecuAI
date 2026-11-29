@@ -5,7 +5,6 @@ from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from mecuscript import MECUSCRIPT_RULES
 
 load_dotenv()
 app = Flask(__name__)
@@ -32,7 +31,6 @@ CREATOR & WEBSITE KNOWLEDGE:
   3. Customize the look with 5 themes (Space, NightDark, WarmPaper, Plain White, and Developer Mode).
   4. Save, revisit, and custom-rename their past chat history.
   5. Set up their Profile and explore other Meculius web products inside MecuFlames.
-- NEVER mention MecuSCRIPT unless the user explicitly asks you to write, fix, or explain MecuSCRIPT code.
 """
 
 MODEL_MODES = {
@@ -52,8 +50,7 @@ MODEL_MODES = {
             "gemma-4-31b-it",
             "gemma-4-26b-it",
             "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemini-3.6-flash"
+            "gemini-3.1-flash-lite"
         ],
         "style": "\nRESPONSE DEPTH (MecuMeit Pro): Provide mid-to-high depth answers with clear explanations, practical examples, and clean bullet structure."
     },
@@ -61,10 +58,9 @@ MODEL_MODES = {
         "label": "MecuNrec ULTRA",
         "pool": [
             "gemma-4-31b-it",
-            "gemma-4-26b-it",
             "gemini-3.6-flash",
             "gemini-3-flash",
-            "gemini-2.5-flash"
+            "gemma-4-26b-it"
         ],
         "style": "\nRESPONSE DEPTH (MecuNrec ULTRA): Deliver maximum depth, thoroughly researched, comprehensive, expert-level answers covering edge cases, reasoning, and clear takeaways."
     }
@@ -94,22 +90,6 @@ def get_instant_reply(raw_msg, user_name, now_ist, label):
 
     return None
 
-def wants_mecuscript(user_msg, history):
-    """Activate MecuSCRIPT v3.1 rules whenever MecuSCRIPT or its presets are mentioned."""
-    check_text = user_msg.lower()
-    keywords = ["mecuscript", "mecu script", "mecu-script", "!mecu", "<creative>", "nariyal paani"]
-    if any(k in check_text for k in keywords):
-        return True
-    if history:
-        last_two = " ".join(m.get("text", "").lower() for m in history[-2:])
-        if any(k in last_two for k in keywords):
-            return True
-    return False
-
-def is_valid_mecuscript_reply(reply_text):
-    """Reject hallucinated CONFIG/class/JS replies and enforce real MecuSCRIPT v3.1 tokens."""
-    return ("!MECU" in reply_text) and ("MECU!" in reply_text) and ("<Creative>" in reply_text)
-
 @app.route("/")
 def home():
     return render_template("index.html")
@@ -126,7 +106,7 @@ def ask():
     mode_cfg = MODEL_MODES.get(selected_model, MODEL_MODES["pro"])
     now_ist = datetime.now(IST)
 
-    # 1. Check Zero-API Instant Demo Cache first
+    # 1. Zero-API Instant Demo Cache
     instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
     if instant:
         return jsonify({"reply": instant, "model_used": mode_cfg["label"]})
@@ -139,19 +119,14 @@ def ask():
     else:
         name_rule = "\nThe user has not shared their name. Never assume or guess their name unless they tell you."
 
-    is_mecu = wants_mecuscript(user_msg, history)
-    mecu_addon = f"\n{MECUSCRIPT_RULES}" if is_mecu else ""
-
-    full_rules = base_rules + mode_cfg["style"] + name_rule + mecu_addon
+    full_rules = base_rules + mode_cfg["style"] + name_rule
     config = types.GenerateContentConfig(
         system_instruction=full_rules,
-        temperature=0.4 if is_mecu else 0.7
+        temperature=0.7
     )
 
     contents = []
-    # Skip old polluted history if switching into MecuSCRIPT mode so fake syntax isn't copied
-    recent_history = history[-6:] if is_mecu else history[-12:]
-    for item in recent_history:
+    for item in history[-12:]:
         role = "user" if item.get("sender") == "user" else "model"
         contents.append(
             types.Content(
@@ -166,13 +141,6 @@ def ask():
     else:
         prompt_to_send = f"{context_tag}\n{user_msg}"
 
-    if is_mecu:
-        prompt_to_send += (
-            "\n[STRICT REQUIREMENT: Write ONLY valid MecuSCRIPT v3.1 code starting with !MECU, "
-            "using <Creative>...</Creative!> blocks and _Wonderful_, ending with <0CC> and MECU!. "
-            "NEVER use CONFIG, EVENT, ACTION, class, import, or JS/Python syntax.]"
-        )
-
     contents.append(
         types.Content(
             role="user",
@@ -180,43 +148,31 @@ def ask():
         )
     )
 
-    if is_mecu:
-        # Prioritize Gemini models for strict custom syntax adherence, with Gemma as backup
-        candidate_models = [
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemini-3.6-flash",
-            "gemini-2.5-flash",
-            "gemma-4-31b-it",
-            "gemma-4-26b-it"
-        ]
-    else:
-        candidate_models = list(mode_cfg["pool"])
-        random.shuffle(candidate_models)
-        for fallback in ["gemma-4-31b-it", "gemma-4-26b-it", "gemini-3.5-flash-lite"]:
-            if fallback not in candidate_models:
-                candidate_models.append(fallback)
+    # Max 3 fast attempts across separate RPM pools so UI never hangs at 96%
+    candidate_models = list(mode_cfg["pool"])
+    random.shuffle(candidate_models)
+    candidate_models = candidate_models[:3]
 
     last_err = ""
     for model_name in candidate_models:
         try:
             if model_name.startswith("gemma"):
-                prompt = f"{full_rules}\n\nUser: {prompt_to_send}\nMecuAI:"
+                transcript = "\n".join(
+                    f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
+                    for m in history[-8:]
+                )
+                prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
                 res = client.models.generate_content(model=model_name, contents=prompt)
             else:
                 res = client.models.generate_content(model=model_name, contents=contents, config=config)
 
             if res and res.text:
-                # Enforce MecuSCRIPT v3.1 syntax check before returning
-                if is_mecu and not is_valid_mecuscript_reply(res.text):
-                    last_err = "Invalid MecuSCRIPT syntax generated, retrying..."
-                    continue
                 return jsonify({"reply": res.text, "model_used": mode_cfg["label"]})
         except Exception as e:
             last_err = str(e)
             continue
 
-    return jsonify({"reply": f"⚠️ Servers are super busy right now! Please retry in 5 seconds. ({last_err[:60]})"})
+    return jsonify({"reply": f"⚠️ High traffic right now — please tap Send again in 3 seconds! ({last_err[:50]})"})
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
