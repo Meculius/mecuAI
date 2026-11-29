@@ -5,6 +5,7 @@ from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from mecuscript import MECUSCRIPT_RULES
 
 load_dotenv()
 app = Flask(__name__)
@@ -31,9 +32,9 @@ CREATOR & WEBSITE KNOWLEDGE:
   3. Customize the look with 5 themes (Space, NightDark, WarmPaper, Plain White, and Developer Mode).
   4. Save, revisit, and custom-rename their past chat history.
   5. Set up their Profile and explore other Meculius web products inside MecuFlames.
+- NEVER mention MecuSCRIPT unless the user explicitly asks you to write, fix, or explain MecuSCRIPT code.
 """
 
-# Separate RPM pools (30 + 30 + 15 + 15 = 90+ RPM combined!)
 MODEL_MODES = {
     "cypro": {
         "label": "MecuBot Cypro",
@@ -93,6 +94,17 @@ def get_instant_reply(raw_msg, user_name, now_ist, label):
 
     return None
 
+def wants_mecuscript(user_msg, history):
+    """Activate MecuSCRIPT v3.1 rules ONLY when user explicitly mentions MecuSCRIPT or !MECU."""
+    check_text = user_msg.lower()
+    if any(k in check_text for k in ["mecuscript", "mecu script", "!mecu", "<creative>"]):
+        return True
+    if history:
+        last_two = " ".join(m.get("text", "").lower() for m in history[-2:])
+        if any(k in last_two for k in ["mecuscript", "mecu script", "!mecu"]):
+            return True
+    return False
+
 @app.route("/")
 def home():
     return render_template("index.html")
@@ -122,7 +134,10 @@ def ask():
     else:
         name_rule = "\nThe user has not shared their name. Never assume or guess their name unless they tell you."
 
-    full_rules = base_rules + mode_cfg["style"] + name_rule
+    # Inject MecuSCRIPT v3.1 rules ONLY when explicitly requested
+    mecu_addon = f"\n{MECUSCRIPT_RULES}" if wants_mecuscript(user_msg, history) else ""
+
+    full_rules = base_rules + mode_cfg["style"] + name_rule + mecu_addon
     config = types.GenerateContentConfig(
         system_instruction=full_rules,
         temperature=0.7
@@ -151,10 +166,8 @@ def ask():
         )
     )
 
-    # Shuffle pool so 40 concurrent users distribute evenly across separate RPM buckets
     candidate_models = list(mode_cfg["pool"])
     random.shuffle(candidate_models)
-    # Always append high-capacity Gemma backups at the end just in case
     for fallback in ["gemma-4-31b-it", "gemma-4-26b-it", "gemini-3.5-flash-lite"]:
         if fallback not in candidate_models:
             candidate_models.append(fallback)
