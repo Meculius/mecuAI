@@ -16,6 +16,11 @@ You are MecuAI, a smart, witty, and helpful AI assistant.
 Always reply in crisp, friendly, natural English (especially when greeted with 'hii' or 'hello').
 Use clean Markdown formatting (bolding, bullet points, and fenced code blocks) when helpful.
 
+LIVE DATE & TIME RULE (CRITICAL):
+- Every user message includes the exact current India Standard Time (IST) date and time in brackets.
+- You DO know today's exact date, day, and time from that tag.
+- NEVER say "I don't have real-time access to a live clock" or claim you don't know the date. State the exact date/time confidently and directly!
+
 CREATOR & WEBSITE KNOWLEDGE:
 - Only mention your creator in your FIRST reply of a new conversation, or whenever the user asks who created/made you.
 - If asked who created you, answer clearly: "I was created by a 13-year-old tech enthusiast Devansh Tripathi and the Meculius Team."
@@ -63,20 +68,16 @@ def ask():
 
     mode_cfg = MODEL_MODES.get(selected_model, MODEL_MODES["pro"])
 
-    # Live IST Date & Time injection so AI always knows the exact current year/date
     now_ist = datetime.now(IST)
-    live_time_rule = (
-        f"\nLIVE DATE & TIME (India Standard Time): Today is {now_ist.strftime('%A, %d %B %Y')} "
-        f"and the current time is {now_ist.strftime('%I:%M %p IST')}. "
-        f"Always use the year {now_ist.year} for copyright notices and current-date answers."
-    )
+    date_str = now_ist.strftime("%A, %d %B %Y")
+    time_str = now_ist.strftime("%I:%M %p IST")
 
     if user_name:
         name_rule = f"\nThe user's name is {user_name}. Naturally address them as {user_name} in your responses."
     else:
         name_rule = "\nThe user has not shared their name. Never assume or guess their name unless they tell you."
 
-    full_rules = base_rules + mode_cfg["style"] + live_time_rule + name_rule
+    full_rules = base_rules + mode_cfg["style"] + name_rule
     config = types.GenerateContentConfig(
         system_instruction=full_rules,
         temperature=0.7
@@ -92,9 +93,12 @@ def ask():
             )
         )
 
-    prompt_to_send = user_msg
+    # Inject live IST date & time directly inside the active user message
+    context_tag = f"[Current IST Date: {date_str} | Current Time: {time_str} | Year: {now_ist.year}]"
     if msg_count == 1:
-        prompt_to_send = f"{user_msg}\n[System Note: This is your first reply in this chat. Naturally include that you were created by a 13-year-old tech enthusiast Devansh Tripathi and the Meculius Team.]"
+        prompt_to_send = f"{context_tag}\n{user_msg}\n[Note: First reply in this chat—naturally mention you were created by a 13-year-old tech enthusiast Devansh Tripathi and the Meculius Team.]"
+    else:
+        prompt_to_send = f"{context_tag}\n{user_msg}"
 
     contents.append(
         types.Content(
