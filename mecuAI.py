@@ -1,5 +1,4 @@
 import os
-import time
 import random
 from datetime import datetime, timezone, timedelta
 from flask import Flask, render_template, request, jsonify
@@ -34,40 +33,30 @@ CREATOR & WEBSITE KNOWLEDGE:
   5. Set up their Profile and explore other Meculius web products inside MecuFlames.
 """
 
+# Fast models first so Render NEVER hits its 30-second connection timeout!
 MODEL_MODES = {
     "cypro": {
         "label": "MecuBot Cypro",
-        "pool": [
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemma-4-26b-it"
-        ],
+        "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+        "backup": ["gemma-4-26b-it"],
         "style": "\nRESPONSE DEPTH (MecuBot Cypro): Keep answers concise, punchy, and short-to-medium length. Get straight to the point without long essays."
     },
     "pro": {
         "label": "MecuMeit Pro",
-        "pool": [
-            "gemma-4-31b-it",
-            "gemma-4-26b-it",
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite"
-        ],
+        "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+        "backup": ["gemma-4-26b-it"],
         "style": "\nRESPONSE DEPTH (MecuMeit Pro): Provide mid-to-high depth answers with clear explanations, practical examples, and clean bullet structure."
     },
     "ultra": {
         "label": "MecuNrec ULTRA",
-        "pool": [
-            "gemma-4-31b-it",
-            "gemma-4-26b-it",
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite"
-        ],
+        "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+        "backup": ["gemma-4-26b-it"],
         "style": "\nRESPONSE DEPTH (MecuNrec ULTRA): Deliver maximum depth, thoroughly researched, comprehensive, expert-level answers covering edge cases, reasoning, and clear takeaways."
     }
 }
 
 def get_instant_reply(raw_msg, user_name, now_ist, label):
-    """Zero-API instant answers for greetings & common demo questions so 40+ students never hit 503/429."""
+    """Zero-API instant answers for greetings & common demo questions."""
     clean = raw_msg.lower().strip().rstrip("?!.,")
     greet_name = f" {user_name}" if user_name else ""
 
@@ -125,7 +114,6 @@ def ask():
     mode_cfg = MODEL_MODES.get(selected_model, MODEL_MODES["pro"])
     now_ist = datetime.now(IST)
 
-    # 1. Zero-API Instant Demo Cache
     instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
     if instant:
         return jsonify({"reply": instant, "model_used": mode_cfg["label"], "ok": True})
@@ -145,7 +133,7 @@ def ask():
     )
 
     contents = []
-    for item in history[-10:]:
+    for item in history[-8:]:
         role = "user" if item.get("sender") == "user" else "model"
         contents.append(
             types.Content(
@@ -167,15 +155,17 @@ def ask():
         )
     )
 
-    candidate_models = list(mode_cfg["pool"])
-    random.shuffle(candidate_models)
+    # Always try fast 2-second Gemini models first, then Gemma 26B backup
+    fast_list = list(mode_cfg["fast"])
+    random.shuffle(fast_list)
+    candidate_models = fast_list + mode_cfg["backup"]
 
-    for idx, model_name in enumerate(candidate_models):
+    for model_name in candidate_models:
         try:
             if model_name.startswith("gemma"):
                 transcript = "\n".join(
                     f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
-                    for m in history[-6:]
+                    for m in history[-4:]
                 )
                 prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
                 res = client.models.generate_content(model=model_name, contents=prompt)
@@ -185,12 +175,10 @@ def ask():
             if res and res.text:
                 return jsonify({"reply": res.text, "model_used": mode_cfg["label"], "ok": True})
         except Exception:
-            if idx < len(candidate_models) - 1:
-                time.sleep(0.6)
             continue
 
     return jsonify({
-        "reply": "⚠️ Google servers are momentarily busy — tap Send again in 3 seconds!",
+        "reply": "⚠️ Quick traffic spike — tap Send again!",
         "ok": False
     })
 
