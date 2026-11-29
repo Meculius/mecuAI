@@ -1,4 +1,5 @@
 import os
+import random
 from datetime import datetime, timezone, timedelta
 from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
@@ -32,26 +33,65 @@ CREATOR & WEBSITE KNOWLEDGE:
   5. Set up their Profile and explore other Meculius web products inside MecuFlames.
 """
 
+# Separate RPM pools (30 + 30 + 15 + 15 = 90+ RPM combined!)
 MODEL_MODES = {
     "cypro": {
         "label": "MecuBot Cypro",
-        "primary": "gemini-3.5-flash-lite",
-        "backup": "gemma-4-31b-it",
+        "pool": [
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemma-4-26b-it",
+            "gemini-2.5-flash-lite"
+        ],
         "style": "\nRESPONSE DEPTH (MecuBot Cypro): Keep answers concise, punchy, and short-to-medium length. Get straight to the point without long essays."
     },
     "pro": {
         "label": "MecuMeit Pro",
-        "primary": "gemini-3.5-flash-lite",
-        "backup": "gemma-4-31b-it",
+        "pool": [
+            "gemma-4-31b-it",
+            "gemma-4-26b-it",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.6-flash"
+        ],
         "style": "\nRESPONSE DEPTH (MecuMeit Pro): Provide mid-to-high depth answers with clear explanations, practical examples, and clean bullet structure."
     },
     "ultra": {
         "label": "MecuNrec ULTRA",
-        "primary": "gemma-4-31b-it",
-        "backup": "gemini-3.5-flash-lite",
+        "pool": [
+            "gemma-4-31b-it",
+            "gemma-4-26b-it",
+            "gemini-3.6-flash",
+            "gemini-3-flash",
+            "gemini-2.5-flash"
+        ],
         "style": "\nRESPONSE DEPTH (MecuNrec ULTRA): Deliver maximum depth, thoroughly researched, comprehensive, expert-level answers covering edge cases, reasoning, and clear takeaways."
     }
 }
+
+def get_instant_reply(raw_msg, user_name, now_ist, label):
+    """Zero-API instant answers for common school demo prompts so 40+ kids never hit rate limits."""
+    clean = raw_msg.lower().strip().rstrip("?!.")
+    greet_name = f" {user_name}" if user_name else ""
+
+    if clean in {"hi", "hii", "hiii", "hello", "hey", "helo", "namaste"}:
+        return (
+            f"Hey{greet_name}! 👋 Welcome to **MecuAI** — created by a 13-year-old tech enthusiast "
+            f"**Devansh Tripathi** and the **Meculius Team**.\n\n"
+            f"You're running **{label}**. Ask me anything — coding, science, math, or general knowledge!"
+        )
+
+    if any(k in clean for k in ["who created you", "who made you", "your creator", "kisne banaya"]):
+        return (
+            f"I was created by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**! 🚀"
+        )
+
+    if clean in {"date", "today date", "todays date", "today's date", "what is today's date", "aaj ki date", "what is the date"}:
+        return (
+            f"Today is **{now_ist.strftime('%A, %d %B %Y')}** (Current time: **{now_ist.strftime('%I:%M %p IST')}**)."
+        )
+
+    return None
 
 @app.route("/")
 def home():
@@ -67,8 +107,13 @@ def ask():
     selected_model = data.get("model", "pro")
 
     mode_cfg = MODEL_MODES.get(selected_model, MODEL_MODES["pro"])
-
     now_ist = datetime.now(IST)
+
+    # 1. Check Zero-API Instant Demo Cache first
+    instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
+    if instant:
+        return jsonify({"reply": instant, "model_used": mode_cfg["label"]})
+
     date_str = now_ist.strftime("%A, %d %B %Y")
     time_str = now_ist.strftime("%I:%M %p IST")
 
@@ -84,7 +129,7 @@ def ask():
     )
 
     contents = []
-    for item in history[-14:]:
+    for item in history[-12:]:
         role = "user" if item.get("sender") == "user" else "model"
         contents.append(
             types.Content(
@@ -93,7 +138,6 @@ def ask():
             )
         )
 
-    # Inject live IST date & time directly inside the active user message
     context_tag = f"[Current IST Date: {date_str} | Current Time: {time_str} | Year: {now_ist.year}]"
     if msg_count == 1:
         prompt_to_send = f"{context_tag}\n{user_msg}\n[Note: First reply in this chat—naturally mention you were created by a 13-year-old tech enthusiast Devansh Tripathi and the Meculius Team.]"
@@ -107,25 +151,34 @@ def ask():
         )
     )
 
-    def call_model(model_name):
-        if model_name.startswith("gemma"):
-            transcript = "\n".join(
-                f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
-                for m in history[-10:]
-            )
-            prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
-            return client.models.generate_content(model=model_name, contents=prompt)
-        return client.models.generate_content(model=model_name, contents=contents, config=config)
+    # Shuffle pool so 40 concurrent users distribute evenly across separate RPM buckets
+    candidate_models = list(mode_cfg["pool"])
+    random.shuffle(candidate_models)
+    # Always append high-capacity Gemma backups at the end just in case
+    for fallback in ["gemma-4-31b-it", "gemma-4-26b-it", "gemini-3.5-flash-lite"]:
+        if fallback not in candidate_models:
+            candidate_models.append(fallback)
 
-    try:
-        res = call_model(mode_cfg["primary"])
-        return jsonify({"reply": res.text, "model_used": mode_cfg["label"]})
-    except Exception:
+    last_err = ""
+    for model_name in candidate_models:
         try:
-            backup = call_model(mode_cfg["backup"])
-            return jsonify({"reply": backup.text, "model_used": mode_cfg["label"]})
+            if model_name.startswith("gemma"):
+                transcript = "\n".join(
+                    f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
+                    for m in history[-8:]
+                )
+                prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
+                res = client.models.generate_content(model=model_name, contents=prompt)
+            else:
+                res = client.models.generate_content(model=model_name, contents=contents, config=config)
+
+            if res and res.text:
+                return jsonify({"reply": res.text, "model_used": mode_cfg["label"]})
         except Exception as e:
-            return jsonify({"reply": f"⚠️ Error bro: {str(e)}"})
+            last_err = str(e)
+            continue
+
+    return jsonify({"reply": f"⚠️ Servers are super busy right now! Please retry in 5 seconds. ({last_err[:60]})"})
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
