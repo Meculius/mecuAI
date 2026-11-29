@@ -1,6 +1,6 @@
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const DEV_CODE = "devmecu";
-const FORMSPREE_URL = "https://formspree.io/f/https://formspree.io/f/xvkanyeq"; // <-- Yahan apna Formspree link daal
+const FORMSPREE_URL = "https://formspree.io/f/xvkanyeq";
 
 const MECUFLAMES_APPS = [
   { name: "🌐 Meculius Main Hub", desc: "Official Meculius web portal, study hub, and tools on Neocities.", url: "https://meculius.neocities.org" },
