@@ -34,7 +34,6 @@ CREATOR & WEBSITE KNOWLEDGE:
   5. Set up their Profile and explore other Meculius web products inside MecuFlames.
 """
 
-# Only stable, high-availability models (removed 503-prone preview models)
 MODEL_MODES = {
     "cypro": {
         "label": "MecuBot Cypro",
@@ -68,20 +67,39 @@ MODEL_MODES = {
 }
 
 def get_instant_reply(raw_msg, user_name, now_ist, label):
-    """Zero-API instant answers for common school demo prompts so 40+ kids never hit rate limits."""
-    clean = raw_msg.lower().strip().rstrip("?!.")
+    """Zero-API instant answers for greetings & common demo questions so 40+ students never hit 503/429."""
+    clean = raw_msg.lower().strip().rstrip("?!.,")
     greet_name = f" {user_name}" if user_name else ""
 
-    if clean in {"hi", "hii", "hiii", "hello", "hey", "helo", "namaste", "hi agian", "hi again"}:
+    greetings = {
+        "hi", "hii", "hiii", "hello", "helo", "hey", "heyy", "namaste",
+        "hi bro", "hii bro", "hello bro", "hey bro", "yo", "sup", "good morning", "good evening"
+    }
+    if clean in greetings:
         return (
             f"Hey{greet_name}! 👋 Welcome to **MecuAI** — created by a 13-year-old tech enthusiast "
             f"**Devansh Tripathi** and the **Meculius Team**.\n\n"
             f"You're running **{label}**. Ask me anything — coding, science, math, or general knowledge!"
         )
 
-    if any(k in clean for k in ["who created you", "who made you", "your creator", "kisne banaya"]):
+    if clean in {"how are you", "yo how are you", "how are u", "kaise ho", "kya haal hai"}:
+        return (
+            f"I'm doing awesome{greet_name}! ⚡ Running at full speed on **{label}** — built by **Devansh Tripathi** and the **Meculius Team**.\n\n"
+            f"What would you like to explore today?"
+        )
+
+    if any(k in clean for k in ["who created you", "who made you", "your creator", "kisne banaya", "who built you"]):
         return (
             f"I was created by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**! 🚀"
+        )
+
+    if any(k in clean for k in ["what can you do", "what can i do here", "features", "kya kar sakte"]):
+        return (
+            f"Here's what you can do on **MecuAI** (created by **Devansh Tripathi & Meculius Team**):\n"
+            f"- **Ask Anything:** Get help with coding, science, math, essays, and ideas.\n"
+            f"- **Switch 3 AI Models:** Choose between **MecuBot Cypro** (fast), **MecuMeit Pro** (balanced), and **MecuNrec ULTRA** (deep research).\n"
+            f"- **5 Custom Themes:** Switch between Space, NightDark, WarmPaper, Plain White, and Developer Mode.\n"
+            f"- **Save & Rename Chats:** Keep your past conversations organized and explore more apps in **MecuFlames**!"
         )
 
     if clean in {"date", "today date", "todays date", "today's date", "what is today's date", "aaj ki date", "what is the date"}:
@@ -97,7 +115,7 @@ def home():
 
 @app.route("/ask", methods=["POST"])
 def ask():
-    data = request.json
+    data = request.json or {}
     user_msg = data.get("message", "")
     history = data.get("history", [])
     msg_count = data.get("msg_count", 1)
@@ -152,7 +170,6 @@ def ask():
     candidate_models = list(mode_cfg["pool"])
     random.shuffle(candidate_models)
 
-    last_err = ""
     for idx, model_name in enumerate(candidate_models):
         try:
             if model_name.startswith("gemma"):
@@ -167,18 +184,16 @@ def ask():
 
             if res and res.text:
                 return jsonify({"reply": res.text, "model_used": mode_cfg["label"], "ok": True})
-        except Exception as e:
-            last_err = str(e)
+        except Exception:
             if idx < len(candidate_models) - 1:
-                time.sleep(0.7)  # Brief pause before trying next model on 503
+                time.sleep(0.6)
             continue
 
     return jsonify({
-        "reply": f"⚠️ Google servers are temporarily busy (503) — tap Send again in 3 seconds!",
+        "reply": "⚠️ Google servers are momentarily busy — tap Send again in 3 seconds!",
         "ok": False
     })
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
-  
