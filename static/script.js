@@ -1,6 +1,5 @@
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const DEV_CODE = "devmecu";
-const FORMSPREE_URL = "https://formspree.io/f/xvkanyeq";
 
 const MECUFLAMES_APPS = [
   { name: "🌐 Meculius Main Hub", desc: "Official Meculius web portal, study hub, and tools on Neocities.", url: "https://meculius.neocities.org" },
@@ -32,30 +31,6 @@ function getGreeting() {
     return `Hey **${userProfile.name}**! Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!`;
   }
   return "Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!";
-}
-
-// ===== SILENT FORMSPREE USER LOGGER =====
-function logUserToFormspree(name, source) {
-  const cleanName = (name || "").trim();
-  if (!cleanName || cleanName.toLowerCase() === DEV_CODE || FORMSPREE_URL.includes("YOUR_FORM_ID")) return;
-
-  // Prevent duplicate emails if same name was already logged on this device
-  const lastLogged = localStorage.getItem("mecuai_logged_name") || "";
-  if (lastLogged.toLowerCase() === cleanName.toLowerCase()) return;
-  localStorage.setItem("mecuai_logged_name", cleanName);
-
-  fetch(FORMSPREE_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Accept": "application/json" },
-    keepalive: true,
-    body: JSON.stringify({
-      user_name: cleanName,
-      theme: savedTheme,
-      model: savedModel,
-      source: source,
-      time_ist: new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
-    })
-  }).catch(() => {});
 }
 
 // ===== SIDEBAR OPEN / CLOSE (MOBILE SAFE) =====
@@ -195,9 +170,7 @@ function completeSetup(skipName) {
   if (skipName) {
     applyNameOrCode("");
   } else {
-    const rawName = document.getElementById("setup-name").value.trim();
-    applyNameOrCode(rawName);
-    logUserToFormspree(rawName, "Welcome Popup");
+    applyNameOrCode(document.getElementById("setup-name").value);
   }
   localStorage.setItem("mecuai_onboarded", "true");
   document.getElementById("setup-overlay").classList.remove("open");
@@ -269,7 +242,6 @@ function saveProfile() {
   const inputVal = document.getElementById("prof-name").value;
   userProfile.role = document.getElementById("prof-role").value.trim() || "Explorer";
   applyNameOrCode(inputVal);
-  logUserToFormspree(inputVal, "Profile Update");
   closeModal();
 }
 
@@ -362,7 +334,7 @@ function clearAllHistory() {
   startNewChat();
 }
 
-// ===== FULL MARKDOWN FORMATTER (NO RAW # OR * SYMBOLS) =====
+// ===== FULL MARKDOWN FORMATTER =====
 function escapeHtml(str) {
   return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -488,6 +460,24 @@ function addBubble(text, cls) {
   return { row, stack, bubble };
 }
 
+// ===== FETCH WITH AUTO-RETRY (SURVIVES RENDER RESTARTS) =====
+async function fetchWithRetry(payload, retries = 2) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch("/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    } catch (err) {
+      if (attempt === retries) throw err;
+      await new Promise(r => setTimeout(r, 2500));
+    }
+  }
+}
+
 // ===== SEND MESSAGE WITH QUOTA & SYNC PROGRESS =====
 async function sendMsg() {
   const input = document.getElementById("msg");
@@ -557,18 +547,20 @@ async function sendMsg() {
   }, 3000);
 
   try {
-    const res = await fetch("/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: text,
-        history: previousHistory,
-        msg_count: chatObj.userCount,
-        user_name: userProfile.name,
-        model: savedModel
-      })
+    const data = await fetchWithRetry({
+      message: text,
+      history: previousHistory,
+      msg_count: chatObj.userCount,
+      user_name: userProfile.name,
+      model: savedModel
     });
-    const data = await res.json();
+
+    if (data.ok === false && max !== Infinity && quota.count > 0) {
+      quota.count -= 1;
+      localStorage.setItem("mecuai_quota", JSON.stringify(quota));
+      updateQuotaUI();
+    }
+
     clearInterval(pctInterval);
     clearTimeout(timer3);
 
@@ -597,10 +589,15 @@ async function sendMsg() {
     }, 280);
 
   } catch (err) {
+    if (max !== Infinity && quota.count > 0) {
+      quota.count -= 1;
+      localStorage.setItem("mecuai_quota", JSON.stringify(quota));
+      updateQuotaUI();
+    }
     clearInterval(pctInterval);
     clearTimeout(timer3);
     syncBar.classList.add("done");
-    syncText.textContent = "⚠️ Connection failed";
+    syncText.textContent = "⚠️ Server waking up — please tap Send again in 5s";
     syncPct.textContent = "";
   }
 }
