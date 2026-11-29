@@ -1,4 +1,5 @@
 import os
+import time
 import random
 from datetime import datetime, timezone, timedelta
 from flask import Flask, render_template, request, jsonify
@@ -33,14 +34,14 @@ CREATOR & WEBSITE KNOWLEDGE:
   5. Set up their Profile and explore other Meculius web products inside MecuFlames.
 """
 
+# Only stable, high-availability models (removed 503-prone preview models)
 MODEL_MODES = {
     "cypro": {
         "label": "MecuBot Cypro",
         "pool": [
             "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite",
-            "gemma-4-26b-it",
-            "gemini-2.5-flash-lite"
+            "gemma-4-26b-it"
         ],
         "style": "\nRESPONSE DEPTH (MecuBot Cypro): Keep answers concise, punchy, and short-to-medium length. Get straight to the point without long essays."
     },
@@ -58,9 +59,9 @@ MODEL_MODES = {
         "label": "MecuNrec ULTRA",
         "pool": [
             "gemma-4-31b-it",
-            "gemini-3.6-flash",
-            "gemini-3-flash",
-            "gemma-4-26b-it"
+            "gemma-4-26b-it",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite"
         ],
         "style": "\nRESPONSE DEPTH (MecuNrec ULTRA): Deliver maximum depth, thoroughly researched, comprehensive, expert-level answers covering edge cases, reasoning, and clear takeaways."
     }
@@ -71,7 +72,7 @@ def get_instant_reply(raw_msg, user_name, now_ist, label):
     clean = raw_msg.lower().strip().rstrip("?!.")
     greet_name = f" {user_name}" if user_name else ""
 
-    if clean in {"hi", "hii", "hiii", "hello", "hey", "helo", "namaste"}:
+    if clean in {"hi", "hii", "hiii", "hello", "hey", "helo", "namaste", "hi agian", "hi again"}:
         return (
             f"Hey{greet_name}! 👋 Welcome to **MecuAI** — created by a 13-year-old tech enthusiast "
             f"**Devansh Tripathi** and the **Meculius Team**.\n\n"
@@ -109,7 +110,7 @@ def ask():
     # 1. Zero-API Instant Demo Cache
     instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
     if instant:
-        return jsonify({"reply": instant, "model_used": mode_cfg["label"]})
+        return jsonify({"reply": instant, "model_used": mode_cfg["label"], "ok": True})
 
     date_str = now_ist.strftime("%A, %d %B %Y")
     time_str = now_ist.strftime("%I:%M %p IST")
@@ -126,7 +127,7 @@ def ask():
     )
 
     contents = []
-    for item in history[-12:]:
+    for item in history[-10:]:
         role = "user" if item.get("sender") == "user" else "model"
         contents.append(
             types.Content(
@@ -148,18 +149,16 @@ def ask():
         )
     )
 
-    # Max 3 fast attempts across separate RPM pools so UI never hangs at 96%
     candidate_models = list(mode_cfg["pool"])
     random.shuffle(candidate_models)
-    candidate_models = candidate_models[:3]
 
     last_err = ""
-    for model_name in candidate_models:
+    for idx, model_name in enumerate(candidate_models):
         try:
             if model_name.startswith("gemma"):
                 transcript = "\n".join(
                     f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
-                    for m in history[-8:]
+                    for m in history[-6:]
                 )
                 prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
                 res = client.models.generate_content(model=model_name, contents=prompt)
@@ -167,13 +166,19 @@ def ask():
                 res = client.models.generate_content(model=model_name, contents=contents, config=config)
 
             if res and res.text:
-                return jsonify({"reply": res.text, "model_used": mode_cfg["label"]})
+                return jsonify({"reply": res.text, "model_used": mode_cfg["label"], "ok": True})
         except Exception as e:
             last_err = str(e)
+            if idx < len(candidate_models) - 1:
+                time.sleep(0.7)  # Brief pause before trying next model on 503
             continue
 
-    return jsonify({"reply": f"⚠️ High traffic right now — please tap Send again in 3 seconds! ({last_err[:50]})"})
+    return jsonify({
+        "reply": f"⚠️ Google servers are temporarily busy (503) — tap Send again in 3 seconds!",
+        "ok": False
+    })
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
+  
