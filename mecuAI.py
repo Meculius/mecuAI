@@ -95,13 +95,14 @@ def get_instant_reply(raw_msg, user_name, now_ist, label):
     return None
 
 def wants_mecuscript(user_msg, history):
-    """Activate MecuSCRIPT v3.1 rules ONLY when user explicitly mentions MecuSCRIPT or !MECU."""
+    """Activate MecuSCRIPT v3.1 rules whenever MecuSCRIPT or its presets are mentioned."""
     check_text = user_msg.lower()
-    if any(k in check_text for k in ["mecuscript", "mecu script", "!mecu", "<creative>"]):
+    keywords = ["mecuscript", "mecu script", "mecu-script", "!mecu", "<creative>", "nariyal paani"]
+    if any(k in check_text for k in keywords):
         return True
     if history:
         last_two = " ".join(m.get("text", "").lower() for m in history[-2:])
-        if any(k in last_two for k in ["mecuscript", "mecu script", "!mecu"]):
+        if any(k in last_two for k in keywords):
             return True
     return False
 
@@ -134,13 +135,13 @@ def ask():
     else:
         name_rule = "\nThe user has not shared their name. Never assume or guess their name unless they tell you."
 
-    # Inject MecuSCRIPT v3.1 rules ONLY when explicitly requested
-    mecu_addon = f"\n{MECUSCRIPT_RULES}" if wants_mecuscript(user_msg, history) else ""
+    is_mecu = wants_mecuscript(user_msg, history)
+    mecu_addon = f"\n{MECUSCRIPT_RULES}" if is_mecu else ""
 
     full_rules = base_rules + mode_cfg["style"] + name_rule + mecu_addon
     config = types.GenerateContentConfig(
         system_instruction=full_rules,
-        temperature=0.7
+        temperature=0.5 if is_mecu else 0.7
     )
 
     contents = []
@@ -158,6 +159,9 @@ def ask():
         prompt_to_send = f"{context_tag}\n{user_msg}\n[Note: First reply in this chat—naturally mention you were created by a 13-year-old tech enthusiast Devansh Tripathi and the Meculius Team.]"
     else:
         prompt_to_send = f"{context_tag}\n{user_msg}"
+
+    if is_mecu:
+        prompt_to_send += "\n[CRITICAL: Output strictly valid MecuSCRIPT v3.1 starting with !MECU and ending with <0CC> and MECU!. Do NOT write Python or JS classes.]"
 
     contents.append(
         types.Content(
