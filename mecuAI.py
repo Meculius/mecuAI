@@ -106,6 +106,10 @@ def wants_mecuscript(user_msg, history):
             return True
     return False
 
+def is_valid_mecuscript_reply(reply_text):
+    """Reject hallucinated CONFIG/class/JS replies and enforce real MecuSCRIPT v3.1 tokens."""
+    return ("!MECU" in reply_text) and ("MECU!" in reply_text) and ("<Creative>" in reply_text)
+
 @app.route("/")
 def home():
     return render_template("index.html")
@@ -141,11 +145,13 @@ def ask():
     full_rules = base_rules + mode_cfg["style"] + name_rule + mecu_addon
     config = types.GenerateContentConfig(
         system_instruction=full_rules,
-        temperature=0.5 if is_mecu else 0.7
+        temperature=0.4 if is_mecu else 0.7
     )
 
     contents = []
-    for item in history[-12:]:
+    # Skip old polluted history if switching into MecuSCRIPT mode so fake syntax isn't copied
+    recent_history = history[-6:] if is_mecu else history[-12:]
+    for item in recent_history:
         role = "user" if item.get("sender") == "user" else "model"
         contents.append(
             types.Content(
@@ -161,7 +167,11 @@ def ask():
         prompt_to_send = f"{context_tag}\n{user_msg}"
 
     if is_mecu:
-        prompt_to_send += "\n[CRITICAL: Output strictly valid MecuSCRIPT v3.1 starting with !MECU and ending with <0CC> and MECU!. Do NOT write Python or JS classes.]"
+        prompt_to_send += (
+            "\n[STRICT REQUIREMENT: Write ONLY valid MecuSCRIPT v3.1 code starting with !MECU, "
+            "using <Creative>...</Creative!> blocks and _Wonderful_, ending with <0CC> and MECU!. "
+            "NEVER use CONFIG, EVENT, ACTION, class, import, or JS/Python syntax.]"
+        )
 
     contents.append(
         types.Content(
@@ -170,26 +180,37 @@ def ask():
         )
     )
 
-    candidate_models = list(mode_cfg["pool"])
-    random.shuffle(candidate_models)
-    for fallback in ["gemma-4-31b-it", "gemma-4-26b-it", "gemini-3.5-flash-lite"]:
-        if fallback not in candidate_models:
-            candidate_models.append(fallback)
+    if is_mecu:
+        # Prioritize Gemini models for strict custom syntax adherence, with Gemma as backup
+        candidate_models = [
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-2.5-flash",
+            "gemma-4-31b-it",
+            "gemma-4-26b-it"
+        ]
+    else:
+        candidate_models = list(mode_cfg["pool"])
+        random.shuffle(candidate_models)
+        for fallback in ["gemma-4-31b-it", "gemma-4-26b-it", "gemini-3.5-flash-lite"]:
+            if fallback not in candidate_models:
+                candidate_models.append(fallback)
 
     last_err = ""
     for model_name in candidate_models:
         try:
             if model_name.startswith("gemma"):
-                transcript = "\n".join(
-                    f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
-                    for m in history[-8:]
-                )
-                prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
+                prompt = f"{full_rules}\n\nUser: {prompt_to_send}\nMecuAI:"
                 res = client.models.generate_content(model=model_name, contents=prompt)
             else:
                 res = client.models.generate_content(model=model_name, contents=contents, config=config)
 
             if res and res.text:
+                # Enforce MecuSCRIPT v3.1 syntax check before returning
+                if is_mecu and not is_valid_mecuscript_reply(res.text):
+                    last_err = "Invalid MecuSCRIPT syntax generated, retrying..."
+                    continue
                 return jsonify({"reply": res.text, "model_used": mode_cfg["label"]})
         except Exception as e:
             last_err = str(e)
