@@ -1,5 +1,6 @@
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const DEV_CODE = "devmecu";
+const FORMSPREE_URL = "https://formspree.io/f/https://formspree.io/f/xvkanyeq"; // <-- Yahan apna Formspree link daal
 
 const MECUFLAMES_APPS = [
   { name: "🌐 Meculius Main Hub", desc: "Official Meculius web portal, study hub, and tools on Neocities.", url: "https://meculius.neocities.org" },
@@ -31,6 +32,30 @@ function getGreeting() {
     return `Hey **${userProfile.name}**! Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!`;
   }
   return "Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!";
+}
+
+// ===== SILENT FORMSPREE USER LOGGER =====
+function logUserToFormspree(name, source) {
+  const cleanName = (name || "").trim();
+  if (!cleanName || cleanName.toLowerCase() === DEV_CODE || FORMSPREE_URL.includes("YOUR_FORM_ID")) return;
+
+  // Prevent duplicate emails if same name was already logged on this device
+  const lastLogged = localStorage.getItem("mecuai_logged_name") || "";
+  if (lastLogged.toLowerCase() === cleanName.toLowerCase()) return;
+  localStorage.setItem("mecuai_logged_name", cleanName);
+
+  fetch(FORMSPREE_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+    keepalive: true,
+    body: JSON.stringify({
+      user_name: cleanName,
+      theme: savedTheme,
+      model: savedModel,
+      source: source,
+      time_ist: new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+    })
+  }).catch(() => {});
 }
 
 // ===== SIDEBAR OPEN / CLOSE (MOBILE SAFE) =====
@@ -170,7 +195,9 @@ function completeSetup(skipName) {
   if (skipName) {
     applyNameOrCode("");
   } else {
-    applyNameOrCode(document.getElementById("setup-name").value);
+    const rawName = document.getElementById("setup-name").value.trim();
+    applyNameOrCode(rawName);
+    logUserToFormspree(rawName, "Welcome Popup");
   }
   localStorage.setItem("mecuai_onboarded", "true");
   document.getElementById("setup-overlay").classList.remove("open");
@@ -242,6 +269,7 @@ function saveProfile() {
   const inputVal = document.getElementById("prof-name").value;
   userProfile.role = document.getElementById("prof-role").value.trim() || "Explorer";
   applyNameOrCode(inputVal);
+  logUserToFormspree(inputVal, "Profile Update");
   closeModal();
 }
 
@@ -349,7 +377,7 @@ function formatInline(str) {
 function renderMarkdownBlock(rawBlock) {
   const lines = escapeHtml(rawBlock).split("\n");
   let html = "";
-  let listType = null; // "ul" or "ol"
+  let listType = null;
 
   function closeList() {
     if (listType) {
@@ -366,14 +394,12 @@ function renderMarkdownBlock(rawBlock) {
       continue;
     }
 
-    // Horizontal Rule (--- or ***)
     if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
       closeList();
       html += '<hr class="md-hr">';
       continue;
     }
 
-    // Headings (#, ##, ###)
     const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
     if (hMatch) {
       closeList();
@@ -382,7 +408,6 @@ function renderMarkdownBlock(rawBlock) {
       continue;
     }
 
-    // Unordered list (- item or * item)
     const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
     if (ulMatch) {
       if (listType !== "ul") {
@@ -394,7 +419,6 @@ function renderMarkdownBlock(rawBlock) {
       continue;
     }
 
-    // Ordered list (1. item)
     const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
     if (olMatch) {
       if (listType !== "ol") {
@@ -406,7 +430,6 @@ function renderMarkdownBlock(rawBlock) {
       continue;
     }
 
-    // Regular Paragraph
     closeList();
     html += `<p>${formatInline(trimmed)}</p>`;
   }
