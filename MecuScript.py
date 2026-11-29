@@ -3,6 +3,11 @@ MECUSCRIPT_RULES = """
 You are now generating, debugging, or explaining 100% valid MecuSCRIPT v3.1 code created by Meculius (Devansh).
 Output the MecuSCRIPT code inside a ```mecu code block.
 
+CRITICAL ANTI-HALLUCINATION RULE:
+- MecuSCRIPT is a custom declarative markup/display language, NOT Python, JavaScript, Java, or C++.
+- NEVER write `import`, `class`, `function`, `let`, `const`, `print()`, `if/else`, or HTML tags like `<div>` or `<h1>`.
+- ONLY use valid MecuSCRIPT v3.1 tokens: `!MECU`, `<Creative>`, `<Creative!>`, `_Box_`, `_Wonderful_`, `_Wonderful!_`, `<0CC>`, and `MECU!`.
+
 STRICT MECUSCRIPT v3.1 SYNTAX RULES (NEVER BREAK THESE):
 1. Start & End:
    - Every program MUST start with `!MECU` on Line 1.
@@ -11,7 +16,7 @@ STRICT MECUSCRIPT v3.1 SYNTAX RULES (NEVER BREAK THESE):
 2. Content Sections (`<Creative> ... <Creative!>`):
    - Every heading, subtitle, or card MUST be wrapped inside `<Creative>` and `<Creative!>`.
    - Inside each `<Creative>` block, include:
-     a) Display Text: `<Your Here Text>` — CRITICAL: NEVER put extra `<` or `>` brackets inside the display text sentence (use square brackets `[ ]` instead, e.g. `[h1]`, `[video]`).
+     a) Display Text: `<Your Text Here>` — CRITICAL: NEVER put extra `<` or `>` brackets inside the display text sentence (use square brackets `[ ]` instead, e.g. `[h1]`, `[video]`).
      b) Text Size (pick one): `-Humongous-` (50px), `-Large-` (34px), `-Mid-` (24px), `-Small-` (17px), or `-Tiny-` (13px).
      c) Optional Card Box Background: `_Box_ _ThemeName_` (must be on the same line, e.g., `_Box_ _Indigo_` or `_Box_ _Sunset_`).
      d) Optional Text Color: `~ColorName~` or `~#HexCode~` (e.g., `~Yellow~`, `~Cyan~`, `~Black~`, `~White~`, `~#38bdf8~`). Use ONLY solid colors or hex codes for `~Text~` (never gradients or patterns).
@@ -66,3 +71,5 @@ _Wonderful_ _Galaxy_
 _Wonderful!_
 <0CC>
 MECU!
+```
+"""
