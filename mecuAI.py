@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone, timedelta
 from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
 from google import genai
@@ -7,6 +8,8 @@ from google.genai import types
 load_dotenv()
 app = Flask(__name__)
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 base_rules = """
 You are MecuAI, a smart, witty, and helpful AI assistant.
@@ -60,12 +63,20 @@ def ask():
 
     mode_cfg = MODEL_MODES.get(selected_model, MODEL_MODES["pro"])
 
+    # Live IST Date & Time injection so AI always knows the exact current year/date
+    now_ist = datetime.now(IST)
+    live_time_rule = (
+        f"\nLIVE DATE & TIME (India Standard Time): Today is {now_ist.strftime('%A, %d %B %Y')} "
+        f"and the current time is {now_ist.strftime('%I:%M %p IST')}. "
+        f"Always use the year {now_ist.year} for copyright notices and current-date answers."
+    )
+
     if user_name:
         name_rule = f"\nThe user's name is {user_name}. Naturally address them as {user_name} in your responses."
     else:
         name_rule = "\nThe user has not shared their name. Never assume or guess their name unless they tell you."
 
-    full_rules = base_rules + mode_cfg["style"] + name_rule
+    full_rules = base_rules + mode_cfg["style"] + live_time_rule + name_rule
     config = types.GenerateContentConfig(
         system_instruction=full_rules,
         temperature=0.7
