@@ -33,24 +33,23 @@ CREATOR & WEBSITE KNOWLEDGE:
   5. Set up their Profile and explore other Meculius web products inside MecuFlames.
 """
 
-# Fast models first so Render NEVER hits its 30-second connection timeout!
 MODEL_MODES = {
     "cypro": {
         "label": "MecuBot Cypro",
         "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
-        "backup": ["gemma-4-26b-it"],
+        "backup": ["gemini-2.5-flash-lite", "gemma-4-31b-it"],
         "style": "\nRESPONSE DEPTH (MecuBot Cypro): Keep answers concise, punchy, and short-to-medium length. Get straight to the point without long essays."
     },
     "pro": {
         "label": "MecuMeit Pro",
         "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
-        "backup": ["gemma-4-26b-it"],
+        "backup": ["gemini-2.5-flash-lite", "gemma-4-31b-it"],
         "style": "\nRESPONSE DEPTH (MecuMeit Pro): Provide mid-to-high depth answers with clear explanations, practical examples, and clean bullet structure."
     },
     "ultra": {
         "label": "MecuNrec ULTRA",
         "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
-        "backup": ["gemma-4-26b-it"],
+        "backup": ["gemma-4-31b-it", "gemini-2.5-flash-lite"],
         "style": "\nRESPONSE DEPTH (MecuNrec ULTRA): Deliver maximum depth, thoroughly researched, comprehensive, expert-level answers covering edge cases, reasoning, and clear takeaways."
     }
 }
@@ -155,11 +154,11 @@ def ask():
         )
     )
 
-    # Always try fast 2-second Gemini models first, then Gemma 26B backup
     fast_list = list(mode_cfg["fast"])
     random.shuffle(fast_list)
     candidate_models = fast_list + mode_cfg["backup"]
 
+    last_err = ""
     for model_name in candidate_models:
         try:
             if model_name.startswith("gemma"):
@@ -174,11 +173,12 @@ def ask():
 
             if res and res.text:
                 return jsonify({"reply": res.text, "model_used": mode_cfg["label"], "ok": True})
-        except Exception:
+        except Exception as e:
+            last_err = str(e)
             continue
 
     return jsonify({
-        "reply": "⚠️ Quick traffic spike — tap Send again!",
+        "reply": f"⚠️ Temporary API issue — tap Send again! ({last_err[:75]})",
         "ok": False
     })
 
