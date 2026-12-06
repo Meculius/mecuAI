@@ -1,4 +1,5 @@
 import os
+import time
 import random
 from datetime import datetime, timezone, timedelta
 from flask import Flask, render_template, request, jsonify
@@ -8,14 +9,27 @@ from google.genai import types
 
 load_dotenv()
 app = Flask(__name__)
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+# Multi-key pool: supports GEMINI_API_KEY plus optional GEMINI_API_KEY_2, GEMINI_API_KEY_3 for 50+ concurrent users
+API_KEYS = [
+    k.strip() for k in [
+        os.getenv("GEMINI_API_KEY"),
+        os.getenv("GEMINI_API_KEY_2"),
+        os.getenv("GEMINI_API_KEY_3"),
+    ] if k and k.strip()
+]
+CLIENTS = [genai.Client(api_key=k) for k in API_KEYS]
+
+# Temporary cooldown tracker so 50 concurrent users don't waste time on a rate-limited/unavailable model
+MODEL_COOLDOWN = {}
+COOLDOWN_SECONDS = 60
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
 base_rules = """
 You are MecuAI, a smart, witty, and helpful AI assistant.
 Always reply in crisp, friendly, natural English (especially when greeted with 'hii' or 'hello').
-Use clean Markdown formatting (bolding, bullet points, and fenced code blocks) when helpful.
+Use clean Markdown formatting (bolding, bullet points, tables, and fenced code blocks) when helpful.
 
 LIVE DATE & TIME RULE (CRITICAL):
 - Every user message includes the exact current India Standard Time (IST) date and time in brackets.
@@ -36,26 +50,34 @@ CREATOR & WEBSITE KNOWLEDGE:
 MODEL_MODES = {
     "cypro": {
         "label": "MecuBot Cypro",
-        "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
-        "backup": ["gemini-2.5-flash-lite", "gemma-4-31b-it"],
+        "primary": ["gemini-3.6-flash-lite", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"],
+        "backup": ["gemini-2.6-flash", "gemini-2.5-flash", "gemma-4-31b-it"],
         "style": "\nRESPONSE DEPTH (MecuBot Cypro): Keep answers concise, punchy, and short-to-medium length. Get straight to the point without long essays."
     },
     "pro": {
         "label": "MecuMeit Pro",
-        "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
-        "backup": ["gemini-2.5-flash-lite", "gemma-4-31b-it"],
+        "primary": ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"],
+        "backup": ["gemini-2.6-flash", "gemini-2.5-flash-lite", "gemma-4-31b-it"],
         "style": "\nRESPONSE DEPTH (MecuMeit Pro): Provide mid-to-high depth answers with clear explanations, practical examples, and clean bullet structure."
     },
     "ultra": {
         "label": "MecuNrec ULTRA",
-        "fast": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
-        "backup": ["gemma-4-31b-it", "gemini-2.5-flash-lite"],
+        "primary": ["gemini-3.6-pro", "gemini-3.5-pro", "gemini-2.5-pro", "gemini-2.5-flash"],
+        "backup": ["gemini-2.6-flash", "gemini-3.5-flash-lite", "gemma-4-31b-it", "gemini-2.5-flash-lite"],
         "style": "\nRESPONSE DEPTH (MecuNrec ULTRA): Deliver maximum depth, thoroughly researched, comprehensive, expert-level answers covering edge cases, reasoning, and clear takeaways."
     }
 }
 
+def is_model_available(model_name):
+    expiry = MODEL_COOLDOWN.get(model_name, 0)
+    return time.time() >= expiry
+
+def mark_model_cooldown(model_name, err_str):
+    if any(code in err_str for code in ["404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED"]):
+        MODEL_COOLDOWN[model_name] = time.time() + COOLDOWN_SECONDS
+
 def get_instant_reply(raw_msg, user_name, now_ist, label):
-    """Zero-API instant answers for greetings & common demo questions."""
+    """Zero-API instant answers for greetings & common demo questions (saves API quota under heavy traffic)."""
     clean = raw_msg.lower().strip().rstrip("?!.,")
     greet_name = f" {user_name}" if user_name else ""
 
@@ -77,9 +99,7 @@ def get_instant_reply(raw_msg, user_name, now_ist, label):
         )
 
     if any(k in clean for k in ["who created you", "who made you", "your creator", "kisne banaya", "who built you"]):
-        return (
-            f"I was created by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**! 🚀"
-        )
+        return "I was created by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**! 🚀"
 
     if any(k in clean for k in ["what can you do", "what can i do here", "features", "kya kar sakte"]):
         return (
@@ -91,9 +111,7 @@ def get_instant_reply(raw_msg, user_name, now_ist, label):
         )
 
     if clean in {"date", "today date", "todays date", "today's date", "what is today's date", "aaj ki date", "what is the date"}:
-        return (
-            f"Today is **{now_ist.strftime('%A, %d %B %Y')}** (Current time: **{now_ist.strftime('%I:%M %p IST')}**)."
-        )
+        return f"Today is **{now_ist.strftime('%A, %d %B %Y')}** (Current time: **{now_ist.strftime('%I:%M %p IST')}**)."
 
     return None
 
@@ -116,6 +134,9 @@ def ask():
     instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
     if instant:
         return jsonify({"reply": instant, "model_used": mode_cfg["label"], "ok": True})
+
+    if not CLIENTS:
+        return jsonify({"reply": "⚠️ Server API key missing.", "ok": False})
 
     date_str = now_ist.strftime("%A, %d %B %Y")
     time_str = now_ist.strftime("%I:%M %p IST")
@@ -154,31 +175,43 @@ def ask():
         )
     )
 
-    fast_list = list(mode_cfg["fast"])
-    random.shuffle(fast_list)
-    candidate_models = fast_list + mode_cfg["backup"]
+    primary_pool = list(mode_cfg["primary"])
+    backup_pool = list(mode_cfg["backup"])
+    random.shuffle(primary_pool)
+    random.shuffle(backup_pool)
+
+    all_models = primary_pool + [m for m in backup_pool if m not in primary_pool]
+    active_models = [m for m in all_models if is_model_available(m)]
+    if not active_models:
+        active_models = all_models
+
+    # Rotate API clients across concurrent users
+    client_pool = list(CLIENTS)
+    random.shuffle(client_pool)
 
     last_err = ""
-    for model_name in candidate_models:
-        try:
-            if model_name.startswith("gemma"):
-                transcript = "\n".join(
-                    f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
-                    for m in history[-4:]
-                )
-                prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
-                res = client.models.generate_content(model=model_name, contents=prompt)
-            else:
-                res = client.models.generate_content(model=model_name, contents=contents, config=config)
+    for active_client in client_pool:
+        for model_name in active_models:
+            try:
+                if model_name.startswith("gemma"):
+                    transcript = "\n".join(
+                        f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
+                        for m in history[-4:]
+                    )
+                    prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
+                    res = active_client.models.generate_content(model=model_name, contents=prompt)
+                else:
+                    res = active_client.models.generate_content(model=model_name, contents=contents, config=config)
 
-            if res and res.text:
-                return jsonify({"reply": res.text, "model_used": mode_cfg["label"], "ok": True})
-        except Exception as e:
-            last_err = str(e)
-            continue
+                if res and res.text:
+                    return jsonify({"reply": res.text, "model_used": mode_cfg["label"], "ok": True})
+            except Exception as e:
+                last_err = str(e)
+                mark_model_cooldown(model_name, last_err)
+                continue
 
     return jsonify({
-        "reply": f"⚠️ Temporary API issue — tap Send again! ({last_err[:75]})",
+        "reply": f"⚠️ High traffic right now — tap Send again in a moment! ({last_err[:70]})",
         "ok": False
     })
 
