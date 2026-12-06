@@ -1,8 +1,9 @@
 import os
+import json
 import time
 import random
 from datetime import datetime, timezone, timedelta
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, Response, stream_with_context
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -10,7 +11,7 @@ from google.genai import types
 load_dotenv()
 app = Flask(__name__)
 
-# Multi-key pool: supports GEMINI_API_KEY plus optional GEMINI_API_KEY_2, GEMINI_API_KEY_3 for 50+ concurrent users
+# Multi-key pool for 50+ concurrent users (works with 1 key or up to 3 keys)
 API_KEYS = [
     k.strip() for k in [
         os.getenv("GEMINI_API_KEY"),
@@ -20,7 +21,6 @@ API_KEYS = [
 ]
 CLIENTS = [genai.Client(api_key=k) for k in API_KEYS]
 
-# Temporary cooldown tracker so 50 concurrent users don't waste time on a rate-limited/unavailable model
 MODEL_COOLDOWN = {}
 COOLDOWN_SECONDS = 60
 
@@ -69,15 +69,13 @@ MODEL_MODES = {
 }
 
 def is_model_available(model_name):
-    expiry = MODEL_COOLDOWN.get(model_name, 0)
-    return time.time() >= expiry
+    return time.time() >= MODEL_COOLDOWN.get(model_name, 0)
 
 def mark_model_cooldown(model_name, err_str):
     if any(code in err_str for code in ["404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED"]):
         MODEL_COOLDOWN[model_name] = time.time() + COOLDOWN_SECONDS
 
 def get_instant_reply(raw_msg, user_name, now_ist, label):
-    """Zero-API instant answers for greetings & common demo questions (saves API quota under heavy traffic)."""
     clean = raw_msg.lower().strip().rstrip("?!.,")
     greet_name = f" {user_name}" if user_name else ""
 
@@ -115,13 +113,7 @@ def get_instant_reply(raw_msg, user_name, now_ist, label):
 
     return None
 
-@app.route("/")
-def home():
-    return render_template("index.html")
-
-@app.route("/ask", methods=["POST"])
-def ask():
-    data = request.json or {}
+def build_prompt_payload(data):
     user_msg = data.get("message", "")
     history = data.get("history", [])
     msg_count = data.get("msg_count", 1)
@@ -130,13 +122,6 @@ def ask():
 
     mode_cfg = MODEL_MODES.get(selected_model, MODEL_MODES["pro"])
     now_ist = datetime.now(IST)
-
-    instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
-    if instant:
-        return jsonify({"reply": instant, "model_used": mode_cfg["label"], "ok": True})
-
-    if not CLIENTS:
-        return jsonify({"reply": "⚠️ Server API key missing.", "ok": False})
 
     date_str = now_ist.strftime("%A, %d %B %Y")
     time_str = now_ist.strftime("%I:%M %p IST")
@@ -185,7 +170,85 @@ def ask():
     if not active_models:
         active_models = all_models
 
-    # Rotate API clients across concurrent users
+    return user_msg, history, user_name, now_ist, mode_cfg, full_rules, config, contents, prompt_to_send, active_models
+
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+@app.route("/ask_stream", methods=["POST"])
+def ask_stream():
+    data = request.json or {}
+    user_msg, history, user_name, now_ist, mode_cfg, full_rules, config, contents, prompt_to_send, active_models = build_prompt_payload(data)
+
+    def generate():
+        instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
+        if instant:
+            yield f"data: {json.dumps({'meta': {'model': mode_cfg['label']}})}\n\n"
+            words = instant.split(" ")
+            for i in range(0, len(words), 3):
+                chunk = " ".join(words[i:i+3]) + (" " if i + 3 < len(words) else "")
+                yield f"data: {json.dumps({'chunk': chunk})}\n\n"
+            yield f"data: {json.dumps({'done': True, 'ok': True})}\n\n"
+            return
+
+        if not CLIENTS:
+            yield f"data: {json.dumps({'error': '⚠️ Server API key missing.', 'ok': False})}\n\n"
+            return
+
+        client_pool = list(CLIENTS)
+        random.shuffle(client_pool)
+
+        last_err = ""
+        for active_client in client_pool:
+            for model_name in active_models:
+                try:
+                    if model_name.startswith("gemma"):
+                        transcript = "\n".join(
+                            f"{'User' if m.get('sender') == 'user' else 'MecuAI'}: {m.get('text', '')}"
+                            for m in history[-4:]
+                        )
+                        prompt = f"{full_rules}\n\nConversation so far:\n{transcript}\n\nUser: {prompt_to_send}\nMecuAI:"
+                        stream = active_client.models.generate_content_stream(model=model_name, contents=prompt)
+                    else:
+                        stream = active_client.models.generate_content_stream(model=model_name, contents=contents, config=config)
+
+                    sent_any = False
+                    for chunk in stream:
+                        if chunk and chunk.text:
+                            if not sent_any:
+                                yield f"data: {json.dumps({'meta': {'model': mode_cfg['label']}})}\n\n"
+                                sent_any = True
+                            yield f"data: {json.dumps({'chunk': chunk.text})}\n\n"
+
+                    if sent_any:
+                        yield f"data: {json.dumps({'done': True, 'ok': True})}\n\n"
+                        return
+                except Exception as e:
+                    last_err = str(e)
+                    mark_model_cooldown(model_name, last_err)
+                    continue
+
+        yield f"data: {json.dumps({'error': f'⚠️ High traffic right now — tap Send again! ({last_err[:70]})', 'ok': False})}\n\n"
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+@app.route("/ask", methods=["POST"])
+def ask():
+    data = request.json or {}
+    user_msg, history, user_name, now_ist, mode_cfg, full_rules, config, contents, prompt_to_send, active_models = build_prompt_payload(data)
+
+    instant = get_instant_reply(user_msg, user_name, now_ist, mode_cfg["label"])
+    if instant:
+        return jsonify({"reply": instant, "model_used": mode_cfg["label"], "ok": True})
+
+    if not CLIENTS:
+        return jsonify({"reply": "⚠️ Server API key missing.", "ok": False})
+
     client_pool = list(CLIENTS)
     random.shuffle(client_pool)
 
@@ -210,10 +273,7 @@ def ask():
                 mark_model_cooldown(model_name, last_err)
                 continue
 
-    return jsonify({
-        "reply": f"⚠️ High traffic right now — tap Send again in a moment! ({last_err[:70]})",
-        "ok": False
-    })
+    return jsonify({"reply": f"⚠️ High traffic right now — tap Send again! ({last_err[:70]})", "ok": False})
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
