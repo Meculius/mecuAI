@@ -24,7 +24,6 @@ let quota = JSON.parse(localStorage.getItem("mecuai_quota")) || { count: 0, rese
 let activeAbortController = null;
 
 document.getElementById("model-select").value = savedModel;
-
 if (window.innerWidth > 720) {
   document.getElementById("sidebar").classList.remove("closed");
 }
@@ -36,7 +35,7 @@ function saveModel(val) {
 
 function getGreeting() {
   if (userProfile.name) {
-    return `Hey **${userProfile.name}**! Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!`;
+    return "Hey **" + userProfile.name + "**! Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!";
   }
   return "Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!";
 }
@@ -81,7 +80,16 @@ function updateQuotaUI() {
     pill.className = "quota-pill dev";
   } else {
     const left = Math.max(0, max - quota.count);
-    pill.textContent = `${left}/${max} left`; pill.className = "quota-pill"; } }  function formatTimeLeft(ms) { const totalMins = Math.max(1, Math.ceil(ms / 60000)); const h = Math.floor(totalMins / 60); const m = totalMins \% 60; return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    pill.textContent = left + "/" + max + " left";
+    pill.className = "quota-pill";
+  }
+}
+
+function formatTimeLeft(ms) {
+  const totalMins = Math.max(1, Math.ceil(ms / 60000));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return h > 0 ? h + "h " + m + "m" : m + "m";
 }
 
 function applyNameOrCode(rawInput) {
@@ -141,8 +149,12 @@ function startMatrix() {
     }
   }, 55);
 }
+
 function stopMatrix() {
-  if (matrixTimer) { clearInterval(matrixTimer); matrixTimer = null; }
+  if (matrixTimer) {
+    clearInterval(matrixTimer);
+    matrixTimer = null;
+  }
 }
 
 function applyTheme(theme) {
@@ -182,49 +194,32 @@ function openModal(type) {
     refreshQuota();
     const totalChats = Object.keys(chats).length;
     const max = getMaxLimit();
-    const limitText = max === Infinity ? "∞ (Unlimited)" : `${Math.max(0, max - quota.count)} /${max}`;
+    const limitText = max === Infinity ? "∞ (Unlimited)" : Math.max(0, max - quota.count) + " / " + max;
     title.textContent = "👤 Your Profile";
-    body.innerHTML = `
-      <div class="stat-grid">
-        <div class="stat-card"><div class="stat-num">${totalChats}</div><div class="stat-lbl">Saved Chats</div></div>
-        <div class="stat-card"><div class="stat-num">${limitText}</div><div class="stat-lbl">4-Hr Quota Left</div></div>
-      </div>
-      <div class="form-group">
-        <label>Your Name</label>
-        <input id="prof-name" value="${escapeHtml(userProfile.isDev ? DEV_CODE : userProfile.name)}" placeholder="Enter name for 6 msgs / 4 hrs">
-        <div class="helper-hint">MecuAI will call you by this name. Quota resets in ${formatTimeLeft(quota.resetAt - Date.now())}.</div>
-      </div>
-      <div class="form-group">
-        <label>Tag / Role</label>
-        <input id="prof-role" value="${escapeHtml(userProfile.role)}" placeholder="e.g. Student, Developer">
-      </div>
-      <button class="save-btn" onclick="saveProfile()">Save Profile</button>
-    `;
+    body.innerHTML =
+      '<div class="stat-grid">' +
+      '<div class="stat-card"><div class="stat-num">' + totalChats + '</div><div class="stat-lbl">Saved Chats</div></div>' +
+      '<div class="stat-card"><div class="stat-num">' + limitText + '</div><div class="stat-lbl">4-Hr Quota Left</div></div>' +
+      '</div>' +
+      '<div class="form-group"><label>Your Name</label>' +
+      '<input id="prof-name" value="' + escapeHtml(userProfile.isDev ? DEV_CODE : userProfile.name) + '" placeholder="Enter name for 6 msgs / 4 hrs">' +
+      '<div class="helper-hint">MecuAI will call you by this name. Quota resets in ' + formatTimeLeft(quota.resetAt - Date.now()) + '.</div></div>' +
+      '<div class="form-group"><label>Tag / Role</label>' +
+      '<input id="prof-role" value="' + escapeHtml(userProfile.role) + '" placeholder="e.g. Student, Developer"></div>' +
+      '<button class="save-btn" onclick="saveProfile()">Save Profile</button>';
   } else if (type === "mecuflames") {
     title.textContent = "🔥 MecuFlames — Meculius Web Products";
-    body.innerHTML = MECUFLAMES_APPS.map(app => `
-      <a class="flame-card" href="${app.url}" target="_blank" rel="noopener">
-        <div>
-          <div class="flame-title">${app.name}</div>
-          <div class="flame-desc">${app.desc}</div>
-        </div>
-        <span class="flame-go">Open ↗</span>
-      </a>
-    `).join("");
+    body.innerHTML = MECUFLAMES_APPS.map(app =>
+      '<a class="flame-card" href="' + app.url + '" target="_blank" rel="noopener">' +
+      '<div><div class="flame-title">' + app.name + '</div><div class="flame-desc">' + app.desc + '</div></div>' +
+      '<span class="flame-go">Open ↗</span></a>'
+    ).join("");
   } else if (type === "about") {
     title.textContent = "ℹ️ About MecuAI";
-    body.innerHTML = `
-      <p style="line-height:1.6;font-size:0.9rem;margin-bottom:10px;">
-        <strong>MecuAI v4.2</strong> is created by a 13-year-old tech enthusiast <strong>Devansh Tripathi</strong> and the <strong>Meculius Team</strong>.
-      </p>
-      <p style="line-height:1.6;font-size:0.86rem;color:var(--text-muted);margin-bottom:10px;">
-        Features real-time word-by-word streaming, 3 AI models (MecuBot Cypro, MecuMeit Pro, MecuNrec ULTRA), voice read-aloud, smart follow-up chips, 5 themes, and persistent chat history.
-      </p>
-      <div class="stat-card" style="text-align:left;">
-        <div style="font-size:0.8rem;color:var(--text-muted);">Live Endpoint</div>
-        <div style="font-weight:700;margin-top:3px;">mecubot.onrender.com</div>
-      </div>
-    `;
+    body.innerHTML =
+      '<p style="line-height:1.6;font-size:0.9rem;margin-bottom:10px;"><strong>MecuAI v4.2</strong> is created by a 13-year-old tech enthusiast <strong>Devansh Tripathi</strong> and the <strong>Meculius Team</strong>.</p>' +
+      '<p style="line-height:1.6;font-size:0.86rem;color:var(--text-muted);margin-bottom:10px;">Features real-time word-by-word streaming, 3 AI models (MecuBot Cypro, MecuMeit Pro, MecuNrec ULTRA), voice read-aloud, smart follow-up chips, 5 themes, and persistent chat history.</p>' +
+      '<div class="stat-card" style="text-align:left;"><div style="font-size:0.8rem;color:var(--text-muted);">Live Endpoint</div><div style="font-weight:700;margin-top:3px;">mecubot.onrender.com</div></div>';
   }
   document.getElementById("modal-overlay").classList.add("open");
   if (window.innerWidth <= 720) closeSidebar();
@@ -289,7 +284,7 @@ function renderStarterChips(box) {
   STARTER_PROMPTS.forEach(item => {
     const btn = document.createElement("button");
     btn.className = "starter-card";
-    btn.innerHTML = `<div class="starter-icon">${item.icon}</div><div class="starter-title">${item.title}</div><div class="starter-sub">${item.prompt}</div>`;
+    btn.innerHTML = '<div class="starter-icon">' + item.icon + '</div><div class="starter-title">' + item.title + '</div><div class="starter-sub">' + item.prompt + '</div>';
     btn.onclick = () => useQuickPrompt(item.prompt);
     grid.appendChild(btn);
   });
@@ -373,7 +368,7 @@ function renderMarkdownBlock(rawBlock) {
   let tableRows = [];
 
   function closeList() {
-    if (listType) { html += `</${listType}>`; listType = null; }
+    if (listType) { html += "</" + listType + ">"; listType = null; }
   }
 
   function flushTable() {
@@ -383,7 +378,7 @@ function renderMarkdownBlock(rawBlock) {
       const cells = row.replace(/^\||\|$/g, "").split("|").map(c => c.trim());
       if (rIdx === 1 && cells.every(c => /^:?-{2,}:?$/.test(c))) return;
       const tag = rIdx === 0 ? "th" : "td";
-      html += "<tr>" + cells.map(c => `<${tag}>${formatInline(c)}</${tag}>`).join("") + "</tr>";
+      html += "<tr>" + cells.map(c => "<" + tag + ">" + formatInline(c) + "</" + tag + ">").join("") + "</tr>";
     });
     html += "</table></div>";
     tableRows = [];
@@ -396,27 +391,27 @@ function renderMarkdownBlock(rawBlock) {
 
     if (!trimmed) { closeList(); continue; }
     if (/^(-{3,}|\*{3,})$/.test(trimmed)) { closeList(); html += '<hr class="md-hr">'; continue; }
-    if (trimmed.startsWith("&gt; ")) { closeList(); html += `<blockquote class="md-quote">${formatInline(trimmed.slice(5))}</blockquote>`; continue; }
+    if (trimmed.startsWith("&gt; ")) { closeList(); html += '<blockquote class="md-quote">' + formatInline(trimmed.slice(5)) + '</blockquote>'; continue; }
 
     const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
-    if (hMatch) { closeList(); html += `<div class="md-h${hMatch[1].length}">${formatInline(hMatch[2])}</div>`; continue; }
+    if (hMatch) { closeList(); html += '<div class="md-h' + hMatch[1].length + '">' + formatInline(hMatch[2]) + '</div>'; continue; }
 
     const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
     if (ulMatch) {
       if (listType !== "ul") { closeList(); html += '<ul class="md-list">'; listType = "ul"; }
-      html += `<li>${formatInline(ulMatch[1])}</li>`;
+      html += "<li>" + formatInline(ulMatch[1]) + "</li>";
       continue;
     }
 
     const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
     if (olMatch) {
       if (listType !== "ol") { closeList(); html += '<ol class="md-list">'; listType = "ol"; }
-      html += `<li>${formatInline(olMatch[1])}</li>`;
+      html += "<li>" + formatInline(olMatch[1]) + "</li>";
       continue;
     }
 
     closeList();
-    html += `<p>${formatInline(trimmed)}</p>`;
+    html += "<p>" + formatInline(trimmed) + "</p>";
   }
 
   closeList();
@@ -432,7 +427,7 @@ function formatBotText(raw) {
     if (i + 2 < parts.length) {
       const lang = parts[i + 1] || "code";
       const code = escapeHtml(parts[i + 2] || "");
-      html += `<div class="code-wrap"><div class="code-head"><span>${lang}</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div><pre><code>${code}</code></pre></div>`;
+      html += '<div class="code-wrap"><div class="code-head"><span>' + lang + '</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div><pre><code>' + code + '</code></pre></div>';
     }
   }
   return html;
@@ -586,7 +581,7 @@ async function sendMsg(overrideText = null) {
   if (quota.count >= max) {
     const waitStr = formatTimeLeft(quota.resetAt - Date.now());
     const tip = !userProfile.name ? " Add your name in **Profile** to unlock **6 messages** per 4 hours!" : "";
-    addBubble(`⏳ **4-Hour Limit Reached (${max}/${max})** — Resets in **${waitStr}**.${tip}`, "bot");
+    addBubble("⏳ **4-Hour Limit Reached (" + max + "/" + max + ")** — Resets in **" + waitStr + "**." + tip, "bot");
     return;
   }
 
@@ -621,7 +616,7 @@ async function sendMsg(overrideText = null) {
 
   const syncBar = document.createElement("div");
   syncBar.className = "sync-bar";
-  syncBar.innerHTML = `<div class="spinner"></div><span class="sync-text">Connecting to MecuBot Engine...</span><span class="sync-pct">⚡</span>`;
+  syncBar.innerHTML = '<div class="spinner"></div><span class="sync-text">Connecting to MecuBot Engine...</span><span class="sync-pct">⚡</span>';
   const syncText = syncBar.querySelector(".sync-text");
   const syncPct = syncBar.querySelector(".sync-pct");
 
@@ -672,7 +667,7 @@ async function sendMsg(overrideText = null) {
 
         if (evt.meta) {
           modelUsed = evt.meta.model;
-          syncText.textContent = `Streaming via ${modelUsed}...`;
+          syncText.textContent = "Streaming via " + modelUsed + "...";
           syncPct.textContent = "LIVE";
         } else if (evt.chunk) {
           if (!bubble) {
@@ -691,11 +686,11 @@ async function sendMsg(overrideText = null) {
 
     const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
     const wordCount = fullReply.trim().split(/\s+/).filter(Boolean).length;
-    const metaSummary = `${elapsed}s • ${wordCount} words`;
+    const metaSummary = elapsed + "s • " + wordCount + " words";
 
     syncBar.classList.add("done");
-    syncText.textContent = `✓ ${modelUsed || "MecuAI"}`;
-    syncPct.textContent = `${elapsed}s`;
+    syncText.textContent = "✓ " + (modelUsed || "MecuAI");
+    syncPct.textContent = elapsed + "s";
 
     if (bubble) {
       bubble.innerHTML = formatBotText(fullReply);
@@ -713,7 +708,7 @@ async function sendMsg(overrideText = null) {
   } catch (err) {
     if (err.name === "AbortError") {
       syncBar.classList.add("done");
-      syncText.textContent = `⏹ Stopped (${modelUsed || "MecuAI"})`;
+      syncText.textContent = "⏹ Stopped (" + (modelUsed || "MecuAI") + ")";
       syncPct.textContent = "";
       if (bubble && fullReply) {
         bubble.innerHTML = formatBotText(fullReply);
