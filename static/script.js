@@ -41,7 +41,6 @@ function getGreeting() {
   return "Welcome to **MecuAI** — built by a 13-year-old tech enthusiast **Devansh Tripathi** and the **Meculius Team**. Pick a model below and ask anything!";
 }
 
-// ===== SIDEBAR OPEN / CLOSE =====
 function openSidebar() {
   document.getElementById("sidebar").classList.remove("closed");
   if (window.innerWidth <= 720) {
@@ -60,7 +59,6 @@ function toggleSidebar() {
   else closeSidebar();
 }
 
-// ===== QUOTA & 4-HOUR RESET LOGIC =====
 function refreshQuota() {
   if (Date.now() >= quota.resetAt) {
     quota = { count: 0, resetAt: Date.now() + FOUR_HOURS_MS };
@@ -103,7 +101,6 @@ function applyNameOrCode(rawInput) {
   updateQuotaUI();
 }
 
-// ===== SPACE STARS & MATRIX RAIN =====
 (function initSpace() {
   const space = document.getElementById("space-bg");
   for (let i = 0; i < 65; i++) {
@@ -157,7 +154,6 @@ function applyTheme(theme) {
 }
 applyTheme(savedTheme);
 
-// ===== FIRST-OPEN ONBOARDING =====
 function pickSetupTheme(theme) {
   applyTheme(theme);
   document.querySelectorAll("#setup-themes .theme-pill").forEach(btn => {
@@ -179,7 +175,6 @@ function completeSetup(skipName) {
   }
 }
 
-// ===== MODALS =====
 function openModal(type) {
   const title = document.getElementById("modal-title");
   const body = document.getElementById("modal-body");
@@ -246,7 +241,6 @@ function closeModal() {
   document.getElementById("modal-overlay").classList.remove("open");
 }
 
-// ===== CHAT & HISTORY MANAGEMENT =====
 function autoResize(el) {
   el.style.height = "auto";
   el.style.height = Math.min(el.scrollHeight, 130) + "px";
@@ -292,13 +286,13 @@ function renderStarterChips(box) {
   const grid = document.createElement("div");
   grid.className = "starter-grid";
   grid.id = "starter-grid";
-  grid.innerHTML = STARTER_PROMPTS.map(item => `
-    <button class="starter-card" onclick="useQuickPrompt(${JSON.stringify(item.prompt).replace(/"/g, '&quot;')})">
-      <div class="starter-icon">${item.icon}</div>
-      <div class="starter-title">${item.title}</div>
-      <div class="starter-sub">${item.prompt}</div>
-    </button>
-  `).join("");
+  STARTER_PROMPTS.forEach(item => {
+    const btn = document.createElement("button");
+    btn.className = "starter-card";
+    btn.innerHTML = `<div class="starter-icon">${item.icon}</div><div class="starter-title">${item.title}</div><div class="starter-sub">${item.prompt}</div>`;
+    btn.onclick = () => useQuickPrompt(item.prompt);
+    grid.appendChild(btn);
+  });
   box.appendChild(grid);
 }
 
@@ -361,7 +355,6 @@ function clearAllHistory() {
   startNewChat();
 }
 
-// ===== FULL MARKDOWN FORMATTER (WITH TABLES & BLOCKQUOTES) =====
 function escapeHtml(str) {
   return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -380,10 +373,7 @@ function renderMarkdownBlock(rawBlock) {
   let tableRows = [];
 
   function closeList() {
-    if (listType) {
-      html += `</${listType}>`;
-      listType = null;
-    }
+    if (listType) { html += `</${listType}>`; listType = null; }
   }
 
   function flushTable() {
@@ -401,58 +391,26 @@ function renderMarkdownBlock(rawBlock) {
 
   for (let line of lines) {
     const trimmed = line.trim();
+    if (/^\|.+\|$/.test(trimmed)) { closeList(); tableRows.push(trimmed); continue; }
+    else flushTable();
 
-    if (/^\|.+\|$/.test(trimmed)) {
-      closeList();
-      tableRows.push(trimmed);
-      continue;
-    } else {
-      flushTable();
-    }
-
-    if (!trimmed) {
-      closeList();
-      continue;
-    }
-
-    if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
-      closeList();
-      html += '<hr class="md-hr">';
-      continue;
-    }
-
-    if (trimmed.startsWith("&gt; ")) {
-      closeList();
-      html += `<blockquote class="md-quote">${formatInline(trimmed.slice(5))}</blockquote>`;
-      continue;
-    }
+    if (!trimmed) { closeList(); continue; }
+    if (/^(-{3,}|\*{3,})$/.test(trimmed)) { closeList(); html += '<hr class="md-hr">'; continue; }
+    if (trimmed.startsWith("&gt; ")) { closeList(); html += `<blockquote class="md-quote">${formatInline(trimmed.slice(5))}</blockquote>`; continue; }
 
     const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
-    if (hMatch) {
-      closeList();
-      const level = hMatch[1].length;
-      html += `<div class="md-h${level}">${formatInline(hMatch[2])}</div>`;
-      continue;
-    }
+    if (hMatch) { closeList(); html += `<div class="md-h${hMatch[1].length}">${formatInline(hMatch[2])}</div>`; continue; }
 
     const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
     if (ulMatch) {
-      if (listType !== "ul") {
-        closeList();
-        html += '<ul class="md-list">';
-        listType = "ul";
-      }
+      if (listType !== "ul") { closeList(); html += '<ul class="md-list">'; listType = "ul"; }
       html += `<li>${formatInline(ulMatch[1])}</li>`;
       continue;
     }
 
     const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
     if (olMatch) {
-      if (listType !== "ol") {
-        closeList();
-        html += '<ol class="md-list">';
-        listType = "ol";
-      }
+      if (listType !== "ol") { closeList(); html += '<ol class="md-list">'; listType = "ol"; }
       html += `<li>${formatInline(olMatch[1])}</li>`;
       continue;
     }
@@ -470,20 +428,11 @@ function formatBotText(raw) {
   const parts = raw.split(/```(\w*)\n?([\s\S]*?)```/g);
   let html = "";
   for (let i = 0; i < parts.length; i += 3) {
-    if (parts[i]) {
-      html += renderMarkdownBlock(parts[i]);
-    }
+    if (parts[i]) html += renderMarkdownBlock(parts[i]);
     if (i + 2 < parts.length) {
       const lang = parts[i + 1] || "code";
       const code = escapeHtml(parts[i + 2] || "");
-      html += `
-        <div class="code-wrap">
-          <div class="code-head">
-            <span>${lang}</span>
-            <button class="copy-btn" onclick="copyCode(this)">Copy</button>
-          </div>
-          <pre><code>${code}</code></pre>
-        </div>`;
+      html += `<div class="code-wrap"><div class="code-head"><span>${lang}</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div><pre><code>${code}</code></pre></div>`;
     }
   }
   return html;
@@ -496,7 +445,6 @@ function copyCode(btn) {
   setTimeout(() => btn.textContent = "Copy", 1500);
 }
 
-// ===== INTERACTIVE MESSAGE ACTIONS (COPY, SPEAK, REGENERATE, FOLLOW-UPS) =====
 function copyFullReply(btn, rawText) {
   navigator.clipboard.writeText(rawText);
   const old = btn.innerHTML;
@@ -522,9 +470,7 @@ function speakReply(btn, rawText) {
 function regenerateLastReply() {
   const chatObj = chats[currentChatId];
   if (!chatObj || chatObj.messages.length < 2) return;
-  if (chatObj.messages[chatObj.messages.length - 1].sender === "bot") {
-    chatObj.messages.pop();
-  }
+  if (chatObj.messages[chatObj.messages.length - 1].sender === "bot") chatObj.messages.pop();
   const lastUser = chatObj.messages.pop();
   if (!lastUser) return;
   chatObj.userCount = Math.max(0, chatObj.userCount - 1);
@@ -534,13 +480,8 @@ function regenerateLastReply() {
 }
 
 function getSmartFollowups(replyText) {
-  const hasCode = replyText.includes("```");
-  if (hasCode) {
-    return ["Explain this code line-by-line", "Optimize & handle edge cases", "Convert to another language"];
-  }
-  if (replyText.length > 550) {
-    return ["Summarize in 3 short bullets", "Give a real-world example", "Quiz me on this topic"];
-  }
+  if (replyText.includes("```")) return ["Explain this code line-by-line", "Optimize & handle edge cases", "Convert to another language"];
+  if (replyText.length > 550) return ["Summarize in 3 short bullets", "Give a real-world example", "Quiz me on this topic"];
   return ["Explain in deeper detail", "Give a practical example", "What should I learn next?"];
 }
 
@@ -573,7 +514,6 @@ function attachBotExtras(stack, rawText, metaText, showFollowups) {
     metaSpan.textContent = metaText;
     actions.appendChild(metaSpan);
   }
-
   stack.appendChild(actions);
 
   if (showFollowups) {
@@ -636,7 +576,6 @@ function setSendBtnMode(isStreaming) {
   }
 }
 
-// ===== SEND MESSAGE WITH REAL-TIME STREAMING =====
 async function sendMsg(overrideText = null) {
   const input = document.getElementById("msg");
   const text = (overrideText !== null ? overrideText : input.value).trim();
@@ -646,9 +585,7 @@ async function sendMsg(overrideText = null) {
   const max = getMaxLimit();
   if (quota.count >= max) {
     const waitStr = formatTimeLeft(quota.resetAt - Date.now());
-    const tip = !userProfile.name
-      ? " Add your name in **Profile** to unlock **6 messages** per 4 hours!"
-      : "";
+    const tip = !userProfile.name ? " Add your name in **Profile** to unlock **6 messages** per 4 hours!" : "";
     addBubble(`⏳ **4-Hour Limit Reached (${max}/${max})** — Resets in **${waitStr}**.${tip}`, "bot");
     return;
   }
@@ -684,11 +621,7 @@ async function sendMsg(overrideText = null) {
 
   const syncBar = document.createElement("div");
   syncBar.className = "sync-bar";
-  syncBar.innerHTML = `
-    <div class="spinner"></div>
-    <span class="sync-text">Connecting to MecuBot Engine...</span>
-    <span class="sync-pct">⚡</span>
-  `;
+  syncBar.innerHTML = `<div class="spinner"></div><span class="sync-text">Connecting to MecuBot Engine...</span><span class="sync-pct">⚡</span>`;
   const syncText = syncBar.querySelector(".sync-text");
   const syncPct = syncBar.querySelector(".sync-pct");
 
@@ -770,11 +703,7 @@ async function sendMsg(overrideText = null) {
     }
 
     if (!chatObj.customNamed && chatObj.userCount === 1 && fullReply) {
-      const cleanTitle = fullReply
-        .replace(/[*`#_>\n]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 32);
+      const cleanTitle = fullReply.replace(/[*`#_>\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 32);
       if (cleanTitle) chatObj.title = cleanTitle;
     }
 
@@ -799,9 +728,7 @@ async function sendMsg(overrideText = null) {
         updateQuotaUI();
       }
       syncBar.classList.add("done");
-      syncText.textContent = err.message.startsWith("⚠️")
-        ? err.message
-        : "⚠️ Server waking up — please tap Send again in 5s";
+      syncText.textContent = err.message.startsWith("⚠️") ? err.message : "⚠️ Server waking up — please tap Send again in 5s";
       syncPct.textContent = "";
     }
   } finally {
@@ -810,7 +737,6 @@ async function sendMsg(overrideText = null) {
   }
 }
 
-// ===== BOOT UP =====
 updateQuotaUI();
 const existingIds = Object.keys(chats);
 if (currentChatId && chats[currentChatId]) {
